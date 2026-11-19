@@ -29,7 +29,7 @@ export class MailService {
 
     this.from =
       this.config.get<string>('MAIL_FROM') ??
-      'ITC Sharing <no-reply@localhost>';
+      'Techno Share <no-reply@localhost>';
 
     if (!host || !user || !pass) {
       this.transport = null;
@@ -56,10 +56,10 @@ export class MailService {
   }
 
   async sendRegistrationOtp(to: string, code: string): Promise<void> {
-    const subject = 'Your ITC Sharing verification code';
+    const subject = 'Your Techno Share verification code';
     const text =
       `Your verification code is ${code}\n\n` +
-      'It expires in 3 minutes. If you did not try to create an ITC Sharing ' +
+      'It expires in 3 minutes. If you did not try to create a Techno Share ' +
       'account, you can ignore this email.';
 
     if (!this.transport) {
@@ -94,7 +94,7 @@ export class MailService {
         text,
         html: this.codeHtml(
           'Verify your email',
-          'Enter this code to finish creating your ITC Sharing account.',
+          'Enter this code to finish creating your Techno Share account.',
           code,
           'This code expires in 3 minutes. If you did not request it, ignore this email.',
         ),
@@ -119,7 +119,7 @@ export class MailService {
    * whoever asked.
    */
   async sendPasswordReset(to: string, code: string): Promise<void> {
-    const subject = 'Your ITC Sharing password reset code';
+    const subject = 'Your Techno Share password reset code';
     const text =
       `Your password reset code is ${code}\n\n` +
       'It expires in 3 minutes and can be used once. If you did not ask to ' +

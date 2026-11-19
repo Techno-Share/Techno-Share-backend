@@ -12,9 +12,9 @@ import { RateLimitGuard } from './rate-limit.guard';
  *
  * `req.ip` is computed by Express from `trust proxy` and the socket, never
  * mocked here: what these tests pin is the interaction between the hop count
- * and resolveIp, and a hand-built request would only test the mock. Behind the
- * ALB the socket is always the load balancer, so getting this wrong either puts
- * the whole campus in one bucket or lets a caller pick their own.
+ * and resolveIp, and a hand-built request would only test the mock. Behind a
+ * reverse proxy the socket is always the proxy, so getting this wrong either
+ * puts the whole campus in one bucket or lets a caller pick their own.
  *
  * The guard runs the `signup` tier (3 per hour, keyed by IP) against the
  * in-memory store, so a 4th request from one client is the visible proof that
@@ -88,7 +88,7 @@ describe('RateLimitGuard client address', () => {
   });
 
   describe('resolveIp', () => {
-    it('hops=1 returns the client the load balancer forwarded', async () => {
+    it('hops=1 returns the client the proxy forwarded', async () => {
       const res = await request(app(1, storage))
         .get('/ip')
         .set('X-Forwarded-For', '1.1.1.1');
@@ -105,7 +105,7 @@ describe('RateLimitGuard client address', () => {
     });
 
     it('hops=2 takes the second entry from the right', async () => {
-      // CloudFront in front of the ALB: the client, then CloudFront's edge.
+      // Two proxies in a row: the client, then the outer proxy's address.
       const res = await request(app(2, storage))
         .get('/ip')
         .set('X-Forwarded-For', '6.6.6.6, 2.2.2.2, 10.0.0.5');

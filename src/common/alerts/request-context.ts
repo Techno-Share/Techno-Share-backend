@@ -31,8 +31,9 @@ const UA_MAX = 90;
  * The address comes from RateLimitGuard.resolveIp, so the alert names exactly
  * the address the rate limiter counted, and the rule for reading it lives in
  * one place. That is the client address Express resolves through `trust proxy`
- * (an exact hop count, set in main.ts): the address the load balancer saw, not
- * an `X-Forwarded-For` entry the caller wrote. An alert naming a spoofed
+ * (an exact hop count, set in main.ts, 0 by default): the socket address, or
+ * the address a trusted proxy saw, never an `X-Forwarded-For` entry the caller
+ * wrote. An alert naming a spoofed
  * address is worse than one naming none.
  */
 export function contextFrom(req: Request): RequestCtx {

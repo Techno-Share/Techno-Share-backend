@@ -34,7 +34,7 @@ import { Major } from '../../majors/entities/major.entity';
  * One row per student per rollover, enforced rather than assumed.
  *
  * `getMe` applies the promotion, and two of those can be in flight at once —
- * two browser tabs, or the two backend replicas behind the load balancer. The
+ * two browser tabs, or two backend replicas. The
  * year update is naturally idempotent (both compute the same next year), but a
  * second insert would show the student the same promotion twice. The rollover
  * instant identifies the event, so it is what makes the row unique.

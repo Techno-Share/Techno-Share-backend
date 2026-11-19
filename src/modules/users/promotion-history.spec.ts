@@ -194,8 +194,8 @@ describe('promotion history', () => {
   });
 
   /**
-   * Two `getMe` calls can be in flight at once — two tabs, or the two replicas
-   * behind the load balancer — and both see the rollover as due. The unique key
+   * Two `getMe` calls can be in flight at once — two tabs, or two backend
+   * replicas — and both see the rollover as due. The unique key
    * on (user_id, rollover_at) decides which one records it, which only works if
    * the insert actually asks to ignore the conflict.
    */

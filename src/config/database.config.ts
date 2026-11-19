@@ -24,9 +24,10 @@ export function databaseConfig(config: ConfigService): TypeOrmModuleOptions {
      * It must be OFF once more than one replica runs. TypeORM takes an advisory
      * lock, so concurrent migration is safe rather than corrupting — but the
      * replica that loses the race sits waiting, and a long migration can hold it
-     * past its healthcheck window and get it killed mid-deploy. With replicas,
-     * the `migrate` service in docker-compose.prod.yml runs once and the
-     * backends wait for it to succeed.
+     * past its healthcheck window and get it killed. With replicas, set
+     * MIGRATIONS_RUN=false and run migrations once as a separate step first
+     * (`node ./node_modules/typeorm/cli.js -d dist/database/data-source.js
+     * migration:run`).
      */
     migrationsRun: config.get<string>('MIGRATIONS_RUN') !== 'false',
     synchronize: false,

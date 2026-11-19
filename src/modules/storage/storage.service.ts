@@ -14,7 +14,7 @@ import {
 } from './storage-ref.util';
 
 /**
- * S3-compatible object storage (MinIO in local dev, AWS S3 or any S3 API in prod).
+ * S3-compatible object storage (MinIO in the local stack; any S3 API works).
  * Each kind of file lives in its own bucket (see BUCKETS). Objects are addressed
  * as <bucket>/<key>.
  *

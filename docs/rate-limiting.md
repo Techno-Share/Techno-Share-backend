@@ -99,20 +99,19 @@ at startup (`trust proxy: 0 hop(s) (X-Forwarded-For ignored)`).
 |---|---|---|
 | unset or empty | 0 | (the default) |
 | `0` | no proxy trusted; `req.ip` is the socket address | the API is reached directly, as in local development |
-| `1` | trust the ALB only | ECS behind an ALB (the AWS deployment) |
-| `2` | trust CloudFront and the ALB | CloudFront in front of the ALB |
+| `1`, `2`, … | trust that many proxies | only if a reverse proxy (or a chain of them) is put in front; the exact number of hops |
 
 The hop count must be exact:
 
-- **Too few:** `req.ip` is the load balancer's address. Every user shares one
+- **Too few:** `req.ip` is the proxy's address. Every user shares one
   counter, and the first busy minute locks out the whole campus.
 - **Too many, or `true`:** `req.ip` is an entry the caller wrote. An attacker
   sends a fresh value per request and no limit ever trips. Never set
   `trust proxy` to `true`.
 
-**The ECS tasks' security group must accept traffic only from the ALB.** The
-hop count assumes every request came through the proxy. A caller who reaches a
-task directly writes the "trusted" hop themselves and picks their own address.
+Any non-zero count also assumes every request comes through the proxy. While
+the API is reachable directly, a caller writes the "trusted" hop themselves
+and picks their own address, which is why the default is 0.
 
 `rate-limit.guard.spec.ts` pins this through real HTTP requests: each hop
 count, a spoofed left-hand entry, one bucket per client behind the same proxy,
@@ -127,9 +126,8 @@ one connection and the same rule. Set the variable and every replica spends from
 one bucket. Leave it unset and each process counts alone, which is correct for
 the single container that runs today and wrong the moment a second one starts:
 each replica enforces every limit independently, so 5-per-15-minutes becomes
-5 × N. `docker-compose.yml` and `docker-compose.prod.yml` both run a `redis`
-service, so the path that runs in production is the path that gets exercised in
-development.
+5 × N. `infrastructure/docker-compose.yml` runs a `redis` service, so the
+shared-counter path is the one that gets exercised in development.
 
 Redis is configured with no persistence (`--save "" --appendonly no`). Every key
 here is a counter carrying its own TTL; losing them on restart costs one window,
