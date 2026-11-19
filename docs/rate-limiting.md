@@ -127,8 +127,8 @@ one connection and the same rule. Set the variable and every replica spends from
 one bucket. Leave it unset and each process counts alone, which is correct for
 the single container that runs today and wrong the moment a second one starts:
 each replica enforces every limit independently, so 5-per-15-minutes becomes
-5 × N. `docker-compose.yml` and `docker-compose.prod.yml` both run a `redis`
-service, so the path that runs in production is the path that gets exercised in
+5 × N. `docker-compose.yml` runs a `redis` service (ElastiCache in production),
+so the path that runs in production is the path that gets exercised in
 development.
 
 Redis is configured with no persistence (`--save "" --appendonly no`). Every key

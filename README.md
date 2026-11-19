@@ -27,8 +27,9 @@
 
 ## Project setup
 
-The backend runs on **self-hosted Postgres** (via TypeORM) with **S3-compatible object
-storage** (MinIO locally). Both are provided by `docker-compose.yml`.
+The backend runs on **Postgres** (via TypeORM) with **S3-compatible object
+storage**: MinIO locally, AWS S3 in production. For local development both are
+provided by `infrastructure/docker-compose.yml`.
 
 ```bash
 # 1. Install dependencies
@@ -164,16 +165,14 @@ $ npm run test:cov
 
 ## Deployment
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+Production is moving to AWS: this image (`Dockerfile.prod`) runs on ECS Fargate
+behind an Application Load Balancer, with RDS PostgreSQL, ElastiCache Redis and
+S3. In production:
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+- Set `MIGRATIONS_RUN=false` and run migrations as a one-off task before each
+  deploy (see `src/config/database.config.ts`).
+- Set `TRUST_PROXY_HOPS` to the number of proxies in front (1 for an ALB alone).
+- Keep the `documents` bucket private.
 
 ## Resources
 
