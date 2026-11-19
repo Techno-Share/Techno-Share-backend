@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(npm run lint:ci)",
+      "Bash(npm run build)",
+      "Bash(npm test *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)"
+    ],
+    "ask": [
+      "Bash(git commit *)",
+      "Bash(git -C * commit *)",
+      "Bash(git push *)",
+      "Bash(git -C * push *)",
+      "Bash(npm install *)",
+      "Bash(npm i *)"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Bash(git reset *)",
+      "Bash(git -C * reset *)",
+      "Bash(git stash *)",
+      "Bash(git -C * stash *)",
+      "Bash(git clean *)",
+      "Bash(git -C * clean *)",
+      "Bash(git restore *)",
+      "Bash(git -C * restore *)",
+      "Bash(git checkout -- *)",
+      "Bash(git -C * checkout -- *)",
+      "Bash(npm run lint *)",
+      "Bash(npm run format *)"
+    ]
+  }
+}
