@@ -19,8 +19,8 @@ export class AdminScheduler {
 
   /**
    * Hourly. The window is measured in days, so the exact minute does not
-   * matter, and an hourly sweep keeps each batch small. Safe on both replicas:
-   * purgeRejectedUploads claims its rows before deleting anything.
+   * matter, and an hourly sweep keeps each batch small. Safe on any number of
+   * replicas: purgeRejectedUploads claims its rows before deleting anything.
    */
   @Cron(CronExpression.EVERY_HOUR)
   async purgeRejectedUploads() {

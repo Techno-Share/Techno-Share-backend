@@ -1,7 +1,7 @@
 # Techno Share backend
 
 NestJS 11 API for Techno Share. TypeORM on PostgreSQL 16, S3-compatible storage
-via `@aws-sdk/client-s3` (MinIO locally, S3 in production), Redis (ioredis),
+via `@aws-sdk/client-s3` (MinIO in the local stack), Redis (ioredis),
 Socket.IO with the Redis adapter. JWT access token plus a rotating refresh token
 in an httpOnly cookie, with Google sign-in and email OTP. Node 20.
 
@@ -71,9 +71,9 @@ Do not weaken any of these. Ask before changing one.
   guard.
 - **Logs are redacted** by `RedactingLogger`. Never log tokens, cookies,
   passwords, OTP codes or raw email addresses.
-- **Secrets.** Never read, print or copy `.env` or `.env.prod`. `.env.prod`
-  holds real production credentials. Required variables are listed in
-  `src/config/validation.ts`.
+- **Secrets.** Never read, print or copy `.env` or any `.env.*` file. A
+  `.env.prod` with real credentials may still exist locally. Required
+  variables are listed in `src/config/validation.ts`.
 
 ## Conventions
 
@@ -92,8 +92,9 @@ Do not weaken any of these. Ask before changing one.
 - **Multiple replicas:** anything shared between requests goes through Redis.
   Emit real-time events through `NotificationsGateway`, which uses the Redis
   adapter. Jobs in `admin.scheduler.ts` run on every replica, so guard a job
-  that must run once. Telegram polling (`TELEGRAM_USE_POLLING=true`) is for
-  development only; production uses the webhook.
+  that must run once. Telegram cannot reach localhost, so use polling
+  (`TELEGRAM_USE_POLLING=true`). The webhook route and its secret check stay
+  in place.
 - **Comments:** the code carries long comments that explain *why*. Keep them,
   and update them when the behaviour they describe changes.
 

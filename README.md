@@ -28,8 +28,8 @@
 ## Project setup
 
 The backend runs on **Postgres** (via TypeORM) with **S3-compatible object
-storage**: MinIO locally, AWS S3 in production. For local development both are
-provided by `infrastructure/docker-compose.yml`.
+storage** (MinIO). Both, plus Redis, are provided by the local stack in
+`infrastructure/docker-compose.yml`.
 
 ```bash
 # 1. Install dependencies
@@ -146,7 +146,7 @@ $ npm run start
 # watch mode
 $ npm run start:dev
 
-# production mode
+# compiled build (run `npm run build` first)
 $ npm run start:prod
 ```
 
@@ -163,17 +163,6 @@ $ npm run test:e2e
 $ npm run test:cov
 ```
 
-## Deployment
-
-Production is moving to AWS: this image (`Dockerfile.prod`) runs on ECS Fargate
-behind an Application Load Balancer, with RDS PostgreSQL, ElastiCache Redis and
-S3. In production:
-
-- Set `MIGRATIONS_RUN=false` and run migrations as a one-off task before each
-  deploy (see `src/config/database.config.ts`).
-- Set `TRUST_PROXY_HOPS` to the number of proxies in front (1 for an ALB alone).
-- Keep the `documents` bucket private.
-
 ## Resources
 
 Check out a few resources that may come in handy when working with NestJS:
@@ -181,7 +170,6 @@ Check out a few resources that may come in handy when working with NestJS:
 - Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
 - For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
 - To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
 - Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
 - Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
 - To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).

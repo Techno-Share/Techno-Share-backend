@@ -68,10 +68,9 @@ async function bootstrap() {
    * After the global ValidationPipe, so the documented schemas come from the
    * same DTO classes the pipe enforces.
    *
-   * Served in every environment on purpose: this API is reachable only through
-   * the tunnel and the load balancer, the document exposes no secrets, and a
-   * reference that is absent in production is one nobody trusts. Set
-   * SWAGGER_ENABLED=false to withhold it.
+   * Served by default: the API runs on localhost, the document exposes no
+   * secrets, and a reference that is sometimes absent is one nobody trusts.
+   * Set SWAGGER_ENABLED=false to withhold it.
    */
   if (process.env.SWAGGER_ENABLED !== 'false') setupSwagger(app);
 

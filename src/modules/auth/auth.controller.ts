@@ -47,7 +47,7 @@ const REFRESH_COOKIE = 'refresh_token';
 const OAUTH_STATE_COOKIE = 'g_oauth_state';
 
 // httpOnly cookie. The SPA and API are on different origins (localhost:5173 vs
-// :3000, or separate prod domains), so the cookie must be SameSite=None; Secure
+// :3000), so the cookie must be SameSite=None; Secure
 // to be stored/sent on credentialed cross-origin requests. Chrome treats
 // http://localhost as a secure context, so Secure works in local dev too.
 function refreshCookieOptions(maxAge: number): CookieOptions {

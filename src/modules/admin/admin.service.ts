@@ -1643,8 +1643,8 @@ export class AdminService {
    * eventually makes it real. Driven by the hourly sweep in AdminScheduler.
    *
    * Rows are CLAIMED before anything is deleted — one UPDATE that stamps
-   * `files_purged_at` and returns what it stamped. Production runs two backend
-   * replicas, so both fire this cron: without the claim they would both read
+   * `files_purged_at` and returns what it stamped. With more than one backend
+   * replica, each fires this cron: without the claim they would both read
    * the same batch and both try to delete it. The stamp is the lock, and
    * Postgres settles the race.
    *

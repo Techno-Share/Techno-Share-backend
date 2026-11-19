@@ -29,8 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 20 to match Dockerfile.prod. CI passing on a version the image never
-      # runs would be a check that proves the wrong thing.
+      # 20 to match the dev image (node:20-alpine in Dockerfile). CI passing on
+      # a version the image never runs would be a check that proves the wrong
+      # thing.
       - uses: actions/setup-node@v4
         with:
           node-version: 20

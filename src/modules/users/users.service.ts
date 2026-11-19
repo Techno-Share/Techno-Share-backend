@@ -207,7 +207,7 @@ export class UsersService {
    * rollover will never come round again for them.
    *
    * `orIgnore` rather than a read-then-insert: two `getMe` calls can be in
-   * flight at once (two tabs, or the two replicas behind the load balancer) and
+   * flight at once (two tabs, or two backend replicas) and
    * both will see the rollover as due. The unique key on
    * (user_id, rollover_at) is what decides which one records it, instead of a
    * check that both would pass before either wrote.

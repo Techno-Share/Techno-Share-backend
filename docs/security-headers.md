@@ -40,13 +40,7 @@ future — the institute's decision to make, not a default to inherit.
 
 ## What these headers do not cover
 
-Document bytes are served by **S3** (MinIO locally), not by this process, so none of the
+Document bytes are served by **MinIO**, not by this process, so none of the
 above applies to a file download. What protects those is a different mechanism:
 a private bucket, a presigned URL minted only after authorisation, and a forced
 `Content-Disposition: attachment`. See `docs/file-upload.md`.
-
-## Behind a load balancer or CDN
-
-Check that the ALB (and CloudFront, if it fronts the API) does not strip or
-duplicate any header above. The `trust proxy` setting in `main.ts` matters for
-the rate limiter, not for these headers. See `docs/rate-limiting.md`.

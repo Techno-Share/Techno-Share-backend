@@ -9,8 +9,7 @@
  *
  * Anything in front of the API that caps request bodies must allow one full
  * batch plus headroom for the multipart envelope, and cannot read this file —
- * raise it there too. (An AWS ALB has no body-size cap, but a full batch on a
- * slow connection can outlast its default 60 s idle timeout.)
+ * raise it there too.
  */
 export const UPLOAD_LIMITS = {
   /** Per file. */

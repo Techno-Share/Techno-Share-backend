@@ -218,22 +218,21 @@ export class RateLimitGuard implements CanActivate {
   /**
    * The client address, as Express resolves it through `trust proxy`.
    *
-   * `req.ip`, not the socket. Behind the ALB every socket belongs to the load
-   * balancer, so keying on the socket would put every user in one bucket and
-   * the first busy minute would lock out the whole campus. `req.ip` walks
-   * `X-Forwarded-For` from the right, past the number of hops `main.ts` trusts
-   * (`TRUST_PROXY_HOPS`), and stops at the first address no trusted proxy
-   * vouched for.
+   * `req.ip`, not the socket. With the default of 0 trusted hops (the API is
+   * reached directly) the two are the same address. Behind a reverse proxy
+   * every socket belongs to the proxy, so keying on the socket would put every
+   * user in one bucket and the first busy minute would lock out the whole
+   * campus. `req.ip` walks `X-Forwarded-For` from the right, past the number of
+   * hops `main.ts` trusts (`TRUST_PROXY_HOPS`), and stops at the first address
+   * no trusted proxy vouched for.
    *
    * That makes the hop count load-bearing, and it must be exact. One too few
-   * and `req.ip` is the load balancer again: one shared bucket. One too many,
-   * or `true`, and it is an entry the caller wrote themselves, so an attacker
-   * rotates a fresh value per request and no limit ever trips. Entries left of
-   * the trusted ones are ignored, which is what makes a spoofed header
-   * harmless.
+   * and `req.ip` is the proxy: one shared bucket. One too many, or `true`, and
+   * it is an entry the caller wrote themselves, so an attacker rotates a fresh
+   * value per request and no limit ever trips. Entries left of the trusted ones
+   * are ignored, which is what makes a spoofed header harmless.
    *
-   * It also assumes nothing can skip the proxy. The ECS tasks' security group
-   * must accept traffic only from the ALB; a caller who reaches a task
+   * It also assumes nothing can skip the proxy: a caller who reaches the API
    * directly writes the "trusted" hop too. See docs/rate-limiting.md.
    */
   static resolveIp(req: Request): string {

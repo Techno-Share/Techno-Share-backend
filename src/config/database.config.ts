@@ -24,10 +24,9 @@ export function databaseConfig(config: ConfigService): TypeOrmModuleOptions {
      * It must be OFF once more than one replica runs. TypeORM takes an advisory
      * lock, so concurrent migration is safe rather than corrupting — but the
      * replica that loses the race sits waiting, and a long migration can hold it
-     * past its healthcheck window and get it killed mid-deploy. With replicas,
-     * set MIGRATIONS_RUN=false and run migrations once as a separate step
-     * before the deploy (on ECS, a one-off task running
-     * `node ./node_modules/typeorm/cli.js -d dist/database/data-source.js
+     * past its healthcheck window and get it killed. With replicas, set
+     * MIGRATIONS_RUN=false and run migrations once as a separate step first
+     * (`node ./node_modules/typeorm/cli.js -d dist/database/data-source.js
      * migration:run`).
      */
     migrationsRun: config.get<string>('MIGRATIONS_RUN') !== 'false',

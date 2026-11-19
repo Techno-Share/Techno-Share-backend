@@ -115,9 +115,9 @@ nearest label. `OS` carries the platform separately.
 
 `RateLimitGuard.resolveIp()` — the same function the rate limiter counts by, so
 an alert names the address the limiter saw. It reads `req.ip`, which Express
-resolves through `trust proxy` (an exact hop count from `TRUST_PROXY_HOPS`):
-behind the ALB that is the client the load balancer saw, and any
-`X-Forwarded-For` entries the caller wrote further left are ignored. See
+resolves through `trust proxy` (an exact hop count from `TRUST_PROXY_HOPS`, 0 by
+default): the socket address when the API is reached directly, as it is
+locally. `X-Forwarded-For` entries the caller wrote are never used. See
 `docs/rate-limiting.md`.
 
 ## When Telegram is down
