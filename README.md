@@ -111,7 +111,7 @@ update users set role = 'admin' where email = 'you@itc.edu.kh';
 ```
 
 ```bash
-docker exec itc-sharing-db psql -U itc -d techno_share \
+docker exec techno-share-db psql -U itc -d techno_share \
   -c "update users set role = 'admin' where email = 'you@itc.edu.kh';"
 ```
 Every seeder is idempotent, so re-running is safe: existing departments are

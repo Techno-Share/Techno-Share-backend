@@ -134,7 +134,7 @@ export class DevAlertService {
 
     this.env = this.config.get<string>('APP_ENV')?.trim() || 'development';
     this.systemName =
-      this.config.get<string>('APP_NAME')?.trim() || 'ITC Sharing';
+      this.config.get<string>('APP_NAME')?.trim() || 'Techno Share';
     /**
      * Alerts are read by a person in Cambodia, so they are stamped in that
      * person's clock rather than the server's UTC. Configurable, because the
