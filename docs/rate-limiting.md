@@ -70,34 +70,53 @@ verified against `JWT_REFRESH_SECRET` for the same reason the access token is,
 and the cookie *value* is deliberately not the key: it rotates on every use, so
 it would start a fresh counter each call and limit nothing.
 
-**Unauthenticated routes** key on `req.socket.remoteAddress`.
+**Unauthenticated routes** key on the client address Express resolves through
+`trust proxy` (`req.ip`). See below.
 
 **Auth routes** additionally key on the account being addressed. The email is
 normalised (trimmed, lower-cased) and then SHA-256'd, so no readable address
 ever enters a counter key or a log line.
 
-## Why the socket IP, and not `X-Forwarded-For`
+## How the client IP is resolved
 
-The API is currently exposed directly — there is no nginx or Caddy in
-`docker-compose.prod.yml`. That means `X-Forwarded-For` is written by whoever is
-calling. Trust it and an attacker sends a fresh value per request; no limit ever
-trips.
+`RateLimitGuard.resolveIp` returns `req.ip`, with `::ffff:` stripped so an
+IPv4-mapped address and the plain one are the same caller. It falls back to the
+socket address, then to `unknown`. The developer alerts use the same function,
+so an alert names the address the limiter counted.
 
-Express's `trust proxy` is therefore **off** (its default, asserted in
-`main.ts`), and the guard reads `req.socket.remoteAddress` directly rather than
-`req.ip`, so the behaviour does not change meaning if someone flips that setting
-later.
+`req.ip` is computed by Express from `trust proxy`, which `main.ts` sets from
+`TRUST_PROXY_HOPS`. Express reads `X-Forwarded-For` from the right, skips that
+many trusted hops, and returns the next address. Anything further left was
+written by the caller and is ignored.
 
-### When a reverse proxy is added
+The value is read through `ConfigService` and checked at boot
+(`src/config/trust-proxy.ts`): only a non-negative integer is accepted, so a
+typo, a negative number or `true` stops the API from starting instead of
+silently changing whose address is counted. The effective value is logged once
+at startup (`trust proxy: 0 hop(s) (X-Forwarded-For ignored)`).
 
-The failure inverts, and it is worse: every request arrives from the proxy's
-address, so all users share one counter and the first busy minute locks out the
-whole campus. In the same commit that introduces the proxy:
+| `TRUST_PROXY_HOPS` | Means | Use when |
+|---|---|---|
+| unset or empty | 0 | (the default) |
+| `0` | no proxy trusted; `req.ip` is the socket address | the API is reached directly, as in local development |
+| `1` | trust the ALB only | ECS behind an ALB (the AWS deployment) |
+| `2` | trust CloudFront and the ALB | CloudFront in front of the ALB |
 
-1. Set `trust proxy` to the **exact hop count** (e.g. `app.set('trust proxy', 1)`).
-   Never `true` — that trusts the whole chain and restores the spoofing problem.
-2. Change `RateLimitGuard.resolveIp` to use the proxy-derived address.
-3. Add a test asserting two different client IPs still receive two counters.
+The hop count must be exact:
+
+- **Too few:** `req.ip` is the load balancer's address. Every user shares one
+  counter, and the first busy minute locks out the whole campus.
+- **Too many, or `true`:** `req.ip` is an entry the caller wrote. An attacker
+  sends a fresh value per request and no limit ever trips. Never set
+  `trust proxy` to `true`.
+
+**The ECS tasks' security group must accept traffic only from the ALB.** The
+hop count assumes every request came through the proxy. A caller who reaches a
+task directly writes the "trusted" hop themselves and picks their own address.
+
+`rate-limit.guard.spec.ts` pins this through real HTTP requests: each hop
+count, a spoofed left-hand entry, one bucket per client behind the same proxy,
+and rotating spoofed values still hitting 429.
 
 ## Storage
 

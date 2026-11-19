@@ -16,7 +16,9 @@ const HOUR = 60 * MINUTE;
  *
  * - `user`    the authenticated user id, falling back to the IP when there is
  *             no session — an unauthenticated write still has to be bounded.
- * - `ip`      the socket address. Never a forwarded header: see resolveIp.
+ * - `ip`      the client address as resolved through `trust proxy`: the
+ *             exact hop count, never the caller's own X-Forwarded-For
+ *             entries. See resolveIp.
  * - `ip-email`the IP paired with the account being addressed, so one account
  *             cannot be ground down from many angles.
  * - `refresh-user`

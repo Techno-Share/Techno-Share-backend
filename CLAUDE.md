@@ -62,8 +62,10 @@ Do not weaken any of these. Ask before changing one.
   Every new route must make its access level explicit.
 - **Input is whitelisted.** The global `ValidationPipe` uses `whitelist` and
   `forbidNonWhitelisted`. Every input goes through a class-validator DTO.
-- **Proxy trust.** `trust proxy` comes from `TRUST_PROXY_HOPS` (exact hop
-  count). Never set it to `true`. See `docs/rate-limiting.md`.
+- **Proxy trust.** `trust proxy` comes from `TRUST_PROXY_HOPS`, validated at
+  boot as a non-negative integer and defaulting to 0 (no proxy; the API is
+  reached directly). Set an exact hop count only if a proxy is put in front.
+  Never set it to `true`. See `docs/rate-limiting.md`.
 - **Rate limits and the upload byte quota** are counted in Redis when
   `REDIS_URL` is set, so they hold across replicas. `RateLimitGuard` is a global
   guard.
@@ -100,12 +102,6 @@ Do not weaken any of these. Ask before changing one.
 Before adding a dependency, writing a migration that drops or rewrites data,
 changing auth, token handling, bucket policies or upload validation, or
 changing any item under Security requirements.
-
-## Known issue
-
-`RateLimitGuard.resolveIp` keys on the socket address. Behind a load balancer,
-every client then shares one bucket. It must use the proxy-derived address
-(`req.ip`) before the AWS deployment goes live. See `docs/rate-limiting.md`.
 
 ## Local setup
 

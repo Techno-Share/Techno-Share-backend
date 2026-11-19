@@ -216,20 +216,28 @@ export class RateLimitGuard implements CanActivate {
   }
 
   /**
-   * The socket address, never a forwarded header.
+   * The client address, as Express resolves it through `trust proxy`.
    *
-   * The API is exposed directly today, so `X-Forwarded-For` is written by
-   * whoever is calling: read it and an attacker rotates a fresh value per
-   * request and no limit ever trips. `req.socket.remoteAddress` cannot be
-   * spoofed that way, and unlike `req.ip` it does not change meaning if someone
-   * later switches Express's `trust proxy` on.
+   * `req.ip`, not the socket. Behind the ALB every socket belongs to the load
+   * balancer, so keying on the socket would put every user in one bucket and
+   * the first busy minute would lock out the whole campus. `req.ip` walks
+   * `X-Forwarded-For` from the right, past the number of hops `main.ts` trusts
+   * (`TRUST_PROXY_HOPS`), and stops at the first address no trusted proxy
+   * vouched for.
    *
-   * When a reverse proxy IS introduced, this is the function to change — and
-   * `trust proxy` must be set to the exact hop count at the same time. See
-   * docs/rate-limiting.md.
+   * That makes the hop count load-bearing, and it must be exact. One too few
+   * and `req.ip` is the load balancer again: one shared bucket. One too many,
+   * or `true`, and it is an entry the caller wrote themselves, so an attacker
+   * rotates a fresh value per request and no limit ever trips. Entries left of
+   * the trusted ones are ignored, which is what makes a spoofed header
+   * harmless.
+   *
+   * It also assumes nothing can skip the proxy. The ECS tasks' security group
+   * must accept traffic only from the ALB; a caller who reaches a task
+   * directly writes the "trusted" hop too. See docs/rate-limiting.md.
    */
   static resolveIp(req: Request): string {
-    const raw = req.socket?.remoteAddress ?? 'unknown';
+    const raw = req.ip ?? req.socket?.remoteAddress ?? 'unknown';
     // ::ffff:127.0.0.1 and 127.0.0.1 are the same caller.
     return raw.startsWith('::ffff:') ? raw.slice(7) : raw;
   }
