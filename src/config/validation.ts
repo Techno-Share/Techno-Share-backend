@@ -2,6 +2,8 @@
 // Services call ConfigService.getOrThrow, which would otherwise only throw on
 // the first request that happens to need the missing value. Passed to
 // ConfigModule as its `validate` hook.
+import { parseTrustProxyHops, TRUST_PROXY_HOPS } from './trust-proxy';
+
 const REQUIRED = [
   'DATABASE_URL',
   'JWT_SECRET',
@@ -27,6 +29,10 @@ export function validateEnv(
       `Missing required environment variables: ${missing.join(', ')}`,
     );
   }
+
+  // Optional, but a malformed value must stop the boot rather than reach
+  // `trust proxy`. See trust-proxy.ts.
+  parseTrustProxyHops(config[TRUST_PROXY_HOPS]);
 
   return config;
 }

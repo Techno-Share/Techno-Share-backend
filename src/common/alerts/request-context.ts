@@ -28,11 +28,12 @@ const UA_MAX = 90;
 /**
  * Pull the alertable context out of a request.
  *
- * The address comes from RateLimitGuard.resolveIp rather than `req.ip`, so the
- * alert says the same thing the rate limiter counted. That matters: the app
- * runs with `trust proxy` off, so `req.ip` and a forwarded header can be set by
- * the caller, and an alert naming a spoofed address is worse than one naming
- * none. When a proxy is put in front, both change in one place.
+ * The address comes from RateLimitGuard.resolveIp, so the alert names exactly
+ * the address the rate limiter counted, and the rule for reading it lives in
+ * one place. That is the client address Express resolves through `trust proxy`
+ * (an exact hop count, set in main.ts): the address the load balancer saw, not
+ * an `X-Forwarded-For` entry the caller wrote. An alert naming a spoofed
+ * address is worse than one naming none.
  */
 export function contextFrom(req: Request): RequestCtx {
   const ua = req.headers?.['user-agent'];
