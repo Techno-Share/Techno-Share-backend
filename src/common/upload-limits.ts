@@ -7,8 +7,9 @@
  * sized to let one full batch through, so raising the file cap without raising
  * it makes the quota, not the cap, the thing that refuses an ordinary upload.
  *
- * nginx's `client_max_body_size` in infrastructure/nginx/backend-lb.conf is the
- * same product plus headroom, and cannot read this file — raise it there too.
+ * Anything in front of the API that caps request bodies must allow one full
+ * batch plus headroom for the multipart envelope, and cannot read this file —
+ * raise it there too.
  */
 export const UPLOAD_LIMITS = {
   /** Per file. */

@@ -16,15 +16,16 @@ type Dep = 'up' | 'down' | 'not-configured';
 /**
  * Probes for the orchestrator and for monitoring.
  *
- *  - `/health/live` — is this process alive? Touches nothing. Docker restarts
- *    on it, so it must not fail for a reason a restart cannot fix; a
+ *  - `/health/live` — is this process alive? Touches nothing. The orchestrator
+ *    restarts on it, so it must not fail for a reason a restart cannot fix; a
  *    dependency outage would otherwise restart-loop every replica.
  *  - `/health/ready` — should this replica take traffic? Checks Postgres only.
  *
  * Readiness is narrow on purpose, because it feeds the load balancer: any
  * dependency it checks becomes one that can take the whole site down. Redis
- * serves rate limits and socket rooms, MinIO serves already-uploaded files,
- * and a blip in either would leave nginx with no upstream at all. Postgres is
+ * serves rate limits and socket rooms, S3 serves already-uploaded files, and a
+ * blip in either would leave the load balancer with no healthy target at all.
+ * Postgres is
  * the only dependency without which no request can be served.
  *
  * Other dependencies appear in the body as information, never as a verdict —

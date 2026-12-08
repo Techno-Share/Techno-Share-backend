@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { CORS_ORIGIN, frontendOrigin } from '../../config/cors-origins';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
@@ -86,8 +87,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
      */
     this.appUrl = (
       this.config.get<string>('APP_URL') ??
-      this.config.get<string>('CORS_ORIGIN')?.split(',')[0] ??
-      'http://localhost:5173'
+      frontendOrigin(this.config.get<string>(CORS_ORIGIN))
     ).replace(/\/+$/, '');
 
     if (!this.botToken || !this.botUsername) {
@@ -211,12 +211,12 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
      * tappable the moment APP_URL is a real domain.
      */
     const tail = link
-      ? ['', `Open ITC Sharing: <a href="${link}">Link</a>`]
+      ? ['', `Open Techno Share: <a href="${link}">Link</a>`]
       : [];
     // Blank line under the header, so the sentence reads as its own paragraph
     // rather than as a subtitle of the app name.
     const body = [
-      `🔔 <b>ITC Sharing</b>`,
+      `🔔 <b>Techno Share</b>`,
       '',
       TelegramService.escape(message),
       ...tail,
@@ -426,7 +426,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     if (chatId) {
       await this.sendMessage(
         chatId,
-        '🔕 This Telegram account has been disconnected from ITC Sharing. ' +
+        '🔕 This Telegram account has been disconnected from Techno Share. ' +
           'You will no longer receive notifications here.',
       );
     }
@@ -473,7 +473,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     if (!payload) {
       await this.sendMessage(
         chatId,
-        'Hello! To receive ITC Sharing notifications here, open ITC Sharing → ' +
+        'Hello! To receive Techno Share notifications here, open Techno Share → ' +
           'Settings → Telegram Notifications and press <b>Connect Telegram</b>.',
       );
       return;
@@ -489,7 +489,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     if (result === 'linked') {
       await this.sendMessage(
         chatId,
-        '✅ <b>Connected.</b>\nYou will now receive ITC Sharing notifications here. ' +
+        '✅ <b>Connected.</b>\nYou will now receive Techno Share notifications here. ' +
           'You can disconnect any time from Settings.',
       );
       return;
@@ -497,14 +497,14 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     if (result === 'already-elsewhere') {
       await this.sendMessage(
         chatId,
-        '⚠️ This Telegram account is already connected to a different ITC Sharing ' +
+        '⚠️ This Telegram account is already connected to a different Techno Share ' +
           'account. Disconnect it there first, then try again.',
       );
       return;
     }
     await this.sendMessage(
       chatId,
-      '⚠️ That link has expired or was already used. Open ITC Sharing → Settings → ' +
+      '⚠️ That link has expired or was already used. Open Techno Share → Settings → ' +
         'Telegram Notifications and press <b>Connect Telegram</b> for a fresh one.',
     );
   }

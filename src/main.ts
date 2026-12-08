@@ -1,7 +1,10 @@
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { parseTrustProxyHops, TRUST_PROXY_HOPS } from './config/trust-proxy';
+import { CORS_ORIGIN, corsOrigins } from './config/cors-origins';
 import cookieParser from 'cookie-parser';
 import { securityHeaders } from './common/security/helmet.config';
 import { RedactingLogger } from './common/logging/redacting.logger';
@@ -20,26 +23,28 @@ async function bootstrap() {
   /**
    * How many proxies sit in front, counted from this process outwards.
    *
-   * Configurable because the answer is a deployment fact, not a code one. With
-   * a single backend it is 1 (cloudflared alone). Behind the nginx load
-   * balancer it is 2 — cloudflared writes the real client address into
-   * X-Forwarded-For, then nginx appends cloudflared's own. Trusting one hop too
-   * few attributes every request to the load balancer and collapses all
-   * IP-keyed limits into one bucket; one too many trusts an address the caller
-   * supplied.
+   * 0 unless TRUST_PROXY_HOPS says otherwise: the API is reached directly, so
+   * `req.ip` is the socket address and X-Forwarded-For is ignored. Validated
+   * at boot (validateEnv) as a non-negative integer; see config/trust-proxy.ts.
    *
-   * The number matters, and `true` is the wrong answer even though it "works".
-   * `true` trusts the entire X-Forwarded-For chain, so a caller can prepend a
-   * fresh address to every request and give themselves an unlimited number of
-   * rate-limit buckets. `1` takes the address nginx wrote and ignores anything
-   * the caller put in front of it.
+   * If a reverse proxy is ever put in front, set the exact number of hops. One
+   * too few attributes every request to the proxy and collapses all IP-keyed
+   * limits into one bucket; one too many trusts an address the caller
+   * supplied, and with the API reachable directly any hop at all does.
    *
-   * This is also why it must match the deployment: with this set to 1 while the
-   * API is exposed directly, X-Forwarded-For becomes caller-controlled and the
-   * IP-keyed limits can be bypassed outright. Port 3000 is bound to 127.0.0.1
-   * in docker-compose.prod.yml for that reason. See docs/rate-limiting.md.
+   * Never `true`, even though it "works". `true` trusts the entire
+   * X-Forwarded-For chain, so a caller can prepend a fresh address to every
+   * request and give themselves an unlimited number of rate-limit buckets. See
+   * docs/rate-limiting.md.
    */
-  app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
+  const trustProxyHops = parseTrustProxyHops(
+    app.get(ConfigService).get<string>(TRUST_PROXY_HOPS),
+  );
+  app.set('trust proxy', trustProxyHops);
+  new Logger('Bootstrap').log(
+    `trust proxy: ${trustProxyHops} hop(s)` +
+      (trustProxyHops === 0 ? ' (X-Forwarded-For ignored)' : ''),
+  );
 
   /**
    * First in the chain, so the headers are on every response — including CORS
@@ -50,7 +55,7 @@ async function bootstrap() {
 
   app.use(cookieParser());
   app.enableCors({
-    origin: (process.env.CORS_ORIGIN ?? 'http://localhost:5173').split(','),
+    origin: corsOrigins(app.get(ConfigService).get<string>(CORS_ORIGIN)),
     credentials: true,
   });
   app.useGlobalPipes(
@@ -64,10 +69,9 @@ async function bootstrap() {
    * After the global ValidationPipe, so the documented schemas come from the
    * same DTO classes the pipe enforces.
    *
-   * Served in every environment on purpose: this API is reachable only through
-   * the tunnel and the load balancer, the document exposes no secrets, and a
-   * reference that is absent in production is one nobody trusts. Set
-   * SWAGGER_ENABLED=false to withhold it.
+   * Served by default: the API runs on localhost, the document exposes no
+   * secrets, and a reference that is sometimes absent is one nobody trusts.
+   * Set SWAGGER_ENABLED=false to withhold it.
    */
   if (process.env.SWAGGER_ENABLED !== 'false') setupSwagger(app);
 

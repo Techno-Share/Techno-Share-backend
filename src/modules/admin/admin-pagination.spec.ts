@@ -568,6 +568,22 @@ describe('admin list query validation', () => {
       }
     });
 
+    /**
+     * A date still in the future is listed too: the table is where the admin
+     * removes it, so a filter on `<= now()` would hide the only way to.
+     */
+    it('lists the scheduled rollover before it has passed', async () => {
+      const { service, calls } = makeRolloverService(
+        [],
+        0,
+        new Date('2099-01-01T00:00:00Z'),
+      );
+
+      await service.getAllPromotions({});
+
+      for (const call of calls) expect(call.sql).not.toContain('<= now()');
+    });
+
     /** No schedule set is not an error — the union branch simply adds nothing. */
     it('copes with no rollover scheduled', async () => {
       const { service, calls } = makeRolloverService([], 0, null);

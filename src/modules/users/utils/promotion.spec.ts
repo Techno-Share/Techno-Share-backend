@@ -1,8 +1,4 @@
-import {
-  advanceYearLevel,
-  isRolloverDue,
-  needsDepartmentChoice,
-} from './promotion';
+import { isRolloverDue, needsProfileConfirmation } from './promotion';
 
 /**
  * The promotion rule, which decides what every student can see. Pure functions,
@@ -70,68 +66,50 @@ describe('promotion', () => {
     });
   });
 
-  describe('one rollover means one step', () => {
-    /** Mirrors applyPendingPromotion now that the July rule is gone. */
-    const steps = (rolloverDue: boolean) => (rolloverDue ? 1 : 0);
+  describe('needsProfileConfirmation', () => {
+    const scheduled = new Date('2026-09-16T07:31:00Z');
+    const after = new Date('2026-09-16T07:32:00Z');
+    const created = new Date('2025-09-01T00:00:00Z');
 
-    it('advances by exactly one when a rollover is due', () => {
-      expect(steps(true)).toBe(1);
+    it.each([1, 2, 3, 4])(
+      'asks a year %i student again once the date passes',
+      (year) => {
+        expect(
+          needsProfileConfirmation(scheduled, null, year, created, after),
+        ).toBe(true);
+      },
+    );
+
+    it('never asks a year 5 student', () => {
+      expect(needsProfileConfirmation(scheduled, null, 5, created, after)).toBe(
+        false,
+      );
     });
 
-    it('advances nobody when none is due', () => {
-      expect(steps(false)).toBe(0);
-    });
-  });
-
-  describe('advanceYearLevel', () => {
-    it('caps at the major final year rather than running past it', () => {
-      expect(advanceYearLevel('GIC', 4, 1)).toBe(5);
-      expect(advanceYearLevel('GIC', 5, 1)).toBe(5);
-      expect(advanceYearLevel('GIC', 4, 3)).toBe(5);
-    });
-  });
-
-  /**
-   * Which rollovers a student should actually be told about.
-   *
-   * `getMe` reports `promoted_to_year` only when the year MOVED, and these are
-   * the cases that decides between. A capped advance stamps the student as
-   * having received the rollover while leaving them where they were — telling
-   * them they were promoted would be untrue.
-   */
-  describe('a promotion worth announcing', () => {
-    const announced = (acronym: string, from: number) => {
-      const to = advanceYearLevel(acronym, from, 1);
-      return to > from ? to : null;
-    };
-
-    it.each([
-      ['TC', 1, 2],
-      ['GIC', 3, 4],
-      ['GIC', 4, 5],
-    ])('%s year %i -> %i is announced', (acronym, from, to) => {
-      expect(announced(acronym, from)).toBe(to);
+    it('does not ask before the date', () => {
+      const before = new Date('2026-09-16T07:30:00Z');
+      expect(
+        needsProfileConfirmation(scheduled, null, 3, created, before),
+      ).toBe(false);
     });
 
-    it('says nothing to a final-year student', () => {
-      expect(announced('GIC', 5)).toBeNull();
+    it('asks once: not again after they have answered', () => {
+      expect(
+        needsProfileConfirmation(scheduled, scheduled, 3, created, after),
+      ).toBe(false);
     });
 
-    it('says nothing at the top of Foundation', () => {
-      // Foundation year 2 is capped too. That student gets the department
-      // prompt instead, which applyPendingPromotion returns early for.
-      expect(announced('TC', 2)).toBeNull();
-    });
-  });
-
-  describe('needsDepartmentChoice', () => {
-    it('is true for a foundation student in their final year', () => {
-      expect(needsDepartmentChoice('TC', 2)).toBe(true);
+    it('leaves an incomplete profile to the ordinary welcome prompt', () => {
+      expect(
+        needsProfileConfirmation(scheduled, null, null, created, after),
+      ).toBe(false);
     });
 
-    it('is false once they have joined a department', () => {
-      expect(needsDepartmentChoice('GIC', 3)).toBe(false);
-      expect(needsDepartmentChoice('TC', 1)).toBe(false);
+    it('does not ask an account created after the date', () => {
+      const createdLater = new Date('2026-09-16T07:31:30Z');
+      expect(
+        needsProfileConfirmation(scheduled, null, 3, createdLater, after),
+      ).toBe(false);
     });
   });
 });

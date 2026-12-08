@@ -70,34 +70,52 @@ verified against `JWT_REFRESH_SECRET` for the same reason the access token is,
 and the cookie *value* is deliberately not the key: it rotates on every use, so
 it would start a fresh counter each call and limit nothing.
 
-**Unauthenticated routes** key on `req.socket.remoteAddress`.
+**Unauthenticated routes** key on the client address Express resolves through
+`trust proxy` (`req.ip`). See below.
 
 **Auth routes** additionally key on the account being addressed. The email is
 normalised (trimmed, lower-cased) and then SHA-256'd, so no readable address
 ever enters a counter key or a log line.
 
-## Why the socket IP, and not `X-Forwarded-For`
+## How the client IP is resolved
 
-The API is currently exposed directly — there is no nginx or Caddy in
-`docker-compose.prod.yml`. That means `X-Forwarded-For` is written by whoever is
-calling. Trust it and an attacker sends a fresh value per request; no limit ever
-trips.
+`RateLimitGuard.resolveIp` returns `req.ip`, with `::ffff:` stripped so an
+IPv4-mapped address and the plain one are the same caller. It falls back to the
+socket address, then to `unknown`. The developer alerts use the same function,
+so an alert names the address the limiter counted.
 
-Express's `trust proxy` is therefore **off** (its default, asserted in
-`main.ts`), and the guard reads `req.socket.remoteAddress` directly rather than
-`req.ip`, so the behaviour does not change meaning if someone flips that setting
-later.
+`req.ip` is computed by Express from `trust proxy`, which `main.ts` sets from
+`TRUST_PROXY_HOPS`. Express reads `X-Forwarded-For` from the right, skips that
+many trusted hops, and returns the next address. Anything further left was
+written by the caller and is ignored.
 
-### When a reverse proxy is added
+The value is read through `ConfigService` and checked at boot
+(`src/config/trust-proxy.ts`): only a non-negative integer is accepted, so a
+typo, a negative number or `true` stops the API from starting instead of
+silently changing whose address is counted. The effective value is logged once
+at startup (`trust proxy: 0 hop(s) (X-Forwarded-For ignored)`).
 
-The failure inverts, and it is worse: every request arrives from the proxy's
-address, so all users share one counter and the first busy minute locks out the
-whole campus. In the same commit that introduces the proxy:
+| `TRUST_PROXY_HOPS` | Means | Use when |
+|---|---|---|
+| unset or empty | 0 | (the default) |
+| `0` | no proxy trusted; `req.ip` is the socket address | the API is reached directly, as in local development |
+| `1`, `2`, … | trust that many proxies | only if a reverse proxy (or a chain of them) is put in front; the exact number of hops |
 
-1. Set `trust proxy` to the **exact hop count** (e.g. `app.set('trust proxy', 1)`).
-   Never `true` — that trusts the whole chain and restores the spoofing problem.
-2. Change `RateLimitGuard.resolveIp` to use the proxy-derived address.
-3. Add a test asserting two different client IPs still receive two counters.
+The hop count must be exact:
+
+- **Too few:** `req.ip` is the proxy's address. Every user shares one
+  counter, and the first busy minute locks out the whole campus.
+- **Too many, or `true`:** `req.ip` is an entry the caller wrote. An attacker
+  sends a fresh value per request and no limit ever trips. Never set
+  `trust proxy` to `true`.
+
+Any non-zero count also assumes every request comes through the proxy. While
+the API is reachable directly, a caller writes the "trusted" hop themselves
+and picks their own address, which is why the default is 0.
+
+`rate-limit.guard.spec.ts` pins this through real HTTP requests: each hop
+count, a spoofed left-hand entry, one bucket per client behind the same proxy,
+and rotating spoofed values still hitting 429.
 
 ## Storage
 
@@ -108,9 +126,8 @@ one connection and the same rule. Set the variable and every replica spends from
 one bucket. Leave it unset and each process counts alone, which is correct for
 the single container that runs today and wrong the moment a second one starts:
 each replica enforces every limit independently, so 5-per-15-minutes becomes
-5 × N. `docker-compose.yml` and `docker-compose.prod.yml` both run a `redis`
-service, so the path that runs in production is the path that gets exercised in
-development.
+5 × N. `infrastructure/docker-compose.yml` runs a `redis` service, so the
+shared-counter path is the one that gets exercised in development.
 
 Redis is configured with no persistence (`--save "" --appendonly no`). Every key
 here is a counter carrying its own TTL; losing them on restart costs one window,
@@ -124,7 +141,10 @@ read the count before either writes, and a limit of 5 admits 6. Redis runs a
 script to completion before serving anything else, which makes the whole
 decision one indivisible step. The byte quota uses the same approach for the
 same reason — `upload-quota.redis.spec.ts` fires six simultaneous 2 MB uploads
-at a 10 MB budget and asserts that exactly five are admitted.
+at a 10 MB budget and asserts that exactly five are admitted, and does the same
+for the request counters. It needs a real server, so it runs only when
+`REDIS_TEST_URL` is set (CI has no Redis and skips it):
+`REDIS_TEST_URL=redis://127.0.0.1:6379 npx jest upload-quota.redis`.
 
 ### What happens when Redis is down
 
@@ -186,14 +206,14 @@ misconfigured.
 
 ## TODO
 
-**Upload byte quota.** The planned 500 MB/hour/user is *not* implemented. The
-`upload` tier bounds how often an upload arrives, never how large one is, and
-uploads still use multer `memoryStorage()` — 10 files × 20 MB means one accepted
-request can hold 200 MB of RAM. Counting bytes needs somewhere durable to
-accumulate them per user per hour, which is a subsystem rather than a limit, and
-building it on the in-memory store would lose the count on every deploy. The
-real fix for the memory exposure is streaming uploads to S3; that is independent
-of rate limiting and should not be mistaken for it.
+**Uploads are held in memory.** The byte quota is implemented
+(`UploadQuotaService`, counted in Redis): by default one full batch per user per
+hour (`MAX_BATCH_BYTES`, the file cap times the per-request cap), configurable
+with `UPLOAD_MAX_BYTES_PER_WINDOW` and `UPLOAD_BYTE_WINDOW_SECONDS`. What is
+still open is memory: uploads use multer `memoryStorage()`, so one accepted
+request can hold a full batch (10 files × 50 MB) in RAM before anything checks
+it. The fix is streaming uploads to storage, which is independent of rate
+limiting and should not be mistaken for it.
 
 **Both subsystems, one dependency.** Redis is now on the request path for every
 route (the tiers) and every upload (the byte quota). It degrades rather than

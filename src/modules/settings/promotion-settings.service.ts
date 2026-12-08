@@ -16,7 +16,8 @@ export interface PromotionSchedule {
 }
 
 /**
- * When students move up a year. The only thing that promotes them.
+ * When students are asked for their department and year again. The only
+ * thing that moves them up: nobody is advanced automatically.
  *
  * Lives in the database rather than an environment variable so an admin can
  * change it from the dashboard: rolling a whole institute forward is an
@@ -54,7 +55,7 @@ export class PromotionSettingsService {
         `Could not read the promotion schedule: ${err instanceof Error ? err.message : String(err)}`,
       );
       // Fall through with null: no scheduled rollover is the safe answer. A
-      // database blip must not advance anybody by accident.
+      // database blip must not send everyone to the welcome page by accident.
     }
 
     this.cached = { at, until: Date.now() + PromotionSettingsService.CACHE_MS };
@@ -76,10 +77,10 @@ export class PromotionSettingsService {
   /**
    * Schedule a rollover, or clear it by passing null.
    *
-   * Setting a NEW instant schedules a new event: every student whose stamp is
-   * older than it advances once when it passes, including students who were
-   * advanced by a previous one. That is the whole point of storing an instant
-   * rather than a year.
+   * Setting a NEW instant schedules a new event: every student below year 5
+   * whose stamp is older than it is asked once when it passes, including
+   * students who answered a previous one. That is the whole point of storing an
+   * instant rather than a year.
    */
   async set(value: string | null, adminId: string): Promise<PromotionSchedule> {
     let iso: string | null = null;

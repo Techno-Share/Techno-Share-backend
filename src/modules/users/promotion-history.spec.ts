@@ -1,23 +1,30 @@
-import { Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Logger,
+} from '@nestjs/common';
 import { UsersService } from './users.service';
 import type { User } from './entities/user.entity';
 
 /**
- * What gets written to the promotion log, and what must not.
+ * The promotion flow as the API runs it: after a scheduled date, a student
+ * below year 5 is asked for department and year again (`getMe` flags it), and
+ * their answer through `updateMe` settles it. Nobody is advanced automatically.
  *
- * The log exists to be shown to the student, so the invariant that matters is
- * that it agrees with what they were told: a row exists exactly when `getMe`
- * reported `promoted_to_year`. A row for a promotion the student was never
- * told about would appear in their history out of nowhere; a missing row would
- * leave the notice announcing a promotion the history denies.
- *
- * The service is built by hand rather than through a Nest testing module —
- * `applyPendingPromotion` is reached through `getMe`, and the only
- * collaborators it touches are the two repositories and the schedule.
+ * Built by hand rather than through a Nest testing module: the only
+ * collaborators are the two repositories, the department lookup and the
+ * schedule.
  */
 
 const ROLLOVER = new Date('2026-07-01T00:00:00Z');
 const ACCOUNT_CREATED = new Date('2024-09-01T00:00:00Z');
+
+const MAJORS: Record<string, { id: string; acronym: string }> = {
+  'm-tc': { id: 'm-tc', acronym: 'TC' },
+  'm-gic': { id: 'm-gic', acronym: 'GIC' },
+  'm-ams': { id: 'm-ams', acronym: 'AMS' },
+  'm-dfl': { id: 'm-dfl', acronym: 'DFL' },
+};
 
 type Captured = {
   values: Record<string, unknown>[];
@@ -44,6 +51,11 @@ function build(
   const users = {
     findOne: jest.fn().mockResolvedValue(row),
     update: jest.fn().mockResolvedValue({ affected: 1 }),
+    manager: {
+      findOne: jest.fn((_entity: unknown, opts: { where: { id: string } }) =>
+        Promise.resolve(MAJORS[opts.where.id] ?? null),
+      ),
+    },
   };
 
   const insertBuilder = {
@@ -64,10 +76,7 @@ function build(
         : Promise.resolve({ identifiers: [] }),
   };
 
-  const promotions = {
-    createQueryBuilder: jest.fn(() => insertBuilder),
-    find: jest.fn().mockResolvedValue([]),
-  };
+  const promotions = { createQueryBuilder: jest.fn(() => insertBuilder) };
 
   const service = new UsersService(
     users as never,
@@ -83,150 +92,150 @@ function build(
     } as never,
   );
 
-  return { service, captured, users, promotions, row };
+  return { service, captured, users };
 }
 
-describe('promotion history', () => {
+const gic3 = { year_level: 3, major_id: 'm-gic', major: MAJORS['m-gic'] };
+
+describe('promotion: asking again after the date', () => {
   beforeEach(() =>
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {}),
   );
   afterEach(() => jest.restoreAllMocks());
 
-  it('records a promotion that moved the student', async () => {
-    const { service, captured } = build({
-      year_level: 3,
-      major_id: 'm-gic',
-      major: { acronym: 'GIC' } as never,
+  describe('getMe', () => {
+    it('asks a student below year 5 once the date has passed', async () => {
+      const { service, users } = build(gic3 as never);
+      const me = await service.getMe('u1');
+      expect(me.needs_department_choice).toBe(true);
+      // Asking is all it does: the year is not touched.
+      expect(me.year_level).toBe(3);
+      expect(users.update).not.toHaveBeenCalled();
     });
 
-    const me = await service.getMe('u1');
-
-    expect(me.promoted_to_year).toBe(4);
-    expect(captured.values).toHaveLength(1);
-    expect(captured.values[0]).toMatchObject({
-      user_id: 'u1',
-      from_year: 3,
-      to_year: 4,
-      major_id: 'm-gic',
-      rollover_at: ROLLOVER,
-    });
-  });
-
-  /**
-   * The row is dated by the scheduled rollover, not by the visit that collected
-   * it. The advance is lazy, so a student who was away for a fortnight would
-   * otherwise see the promotion dated to the day they came back.
-   */
-  it('dates the row by the rollover, not by now', async () => {
-    const { service, captured } = build({
-      year_level: 1,
-      major_id: 'm-tc',
-      major: { acronym: 'TC' } as never,
+    it('skips a year 5 student', async () => {
+      const { service } = build({ ...gic3, year_level: 5 } as never);
+      expect((await service.getMe('u1')).needs_department_choice).toBe(false);
     });
 
-    await service.getMe('u1');
-
-    expect(captured.values[0].rollover_at).toBe(ROLLOVER);
-  });
-
-  /**
-   * A year 5 student is stamped as having received the rollover without
-   * moving — `advanceYearLevel` caps there. They are told nothing, so there
-   * must be nothing in their history either.
-   */
-  it('writes no row for a capped advance', async () => {
-    const { service, captured } = build({
-      year_level: 5,
-      major_id: 'm-gic',
-      major: { acronym: 'GIC' } as never,
+    it('asks nobody when no date is scheduled', async () => {
+      const { service } = build(gic3 as never, { rolloverAt: null });
+      expect((await service.getMe('u1')).needs_department_choice).toBe(false);
     });
 
-    const me = await service.getMe('u1');
-
-    expect(me.promoted_to_year).toBeNull();
-    expect(captured.values).toHaveLength(0);
-  });
-
-  /**
-   * Foundation year 2 is asked which department they joined instead of being
-   * advanced, so there is no promotion yet to record.
-   */
-  it('writes no row for a Foundation year 2 student awaiting a department', async () => {
-    const { service, captured } = build({
-      year_level: 2,
-      major_id: 'm-tc',
-      major: { acronym: 'TC' } as never,
-    });
-
-    const me = await service.getMe('u1');
-
-    expect(me.needs_department_choice).toBe(true);
-    expect(me.promoted_to_year).toBeNull();
-    expect(captured.values).toHaveLength(0);
-  });
-
-  it('writes no row when no rollover is scheduled', async () => {
-    const { service, captured } = build(
-      { year_level: 3, major_id: 'm-gic', major: { acronym: 'GIC' } as never },
-      { rolloverAt: null },
-    );
-
-    const me = await service.getMe('u1');
-
-    expect(me.promoted_to_year).toBeNull();
-    expect(captured.values).toHaveLength(0);
-  });
-
-  /**
-   * The promotion is committed before the log row is attempted, so a failed
-   * insert must cost the row and not the student's session — `getMe` is the
-   * call the whole app waits on before it renders anything.
-   */
-  it('still returns the profile when the log write fails', async () => {
-    const { service } = build(
-      { year_level: 3, major_id: 'm-gic', major: { acronym: 'GIC' } as never },
-      { insertFails: true },
-    );
-
-    await expect(service.getMe('u1')).resolves.toMatchObject({
-      promoted_to_year: 4,
+    it('no longer reports promoted_to_year', async () => {
+      const { service } = build(gic3 as never);
+      expect(await service.getMe('u1')).not.toHaveProperty('promoted_to_year');
     });
   });
 
-  /**
-   * Two `getMe` calls can be in flight at once — two tabs, or the two replicas
-   * behind the load balancer — and both see the rollover as due. The unique key
-   * on (user_id, rollover_at) decides which one records it, which only works if
-   * the insert actually asks to ignore the conflict.
-   */
-  it('inserts with conflicts ignored, so a concurrent call cannot double-record', async () => {
-    const { service, captured } = build({
-      year_level: 3,
-      major_id: 'm-gic',
-      major: { acronym: 'GIC' } as never,
+  describe('updateMe with the answer', () => {
+    it('saves the answer and stamps the promotion as settled', async () => {
+      const { service, users } = build(gic3 as never);
+      await service.updateMe('u1', { major_id: 'm-gic', year_level: 4 });
+      expect(users.update).toHaveBeenCalledWith(
+        { id: 'u1' },
+        expect.objectContaining({
+          major_id: 'm-gic',
+          year_level: 4,
+          promoted_rollover_at: ROLLOVER,
+        }),
+      );
     });
 
-    await service.getMe('u1');
-
-    expect(captured.ignored).toBe(true);
-  });
-
-  /**
-   * The department is captured per event because the profile only holds the
-   * current one: this promotion happened while the student was still in
-   * Foundation, and reading `major_id` back after they join GIC would relabel
-   * it as a GIC promotion.
-   */
-  it('records the department the promotion happened in', async () => {
-    const { service, captured } = build({
-      year_level: 1,
-      major_id: 'm-tc',
-      major: { acronym: 'TC' } as never,
+    it('accepts any department and year, including a lower one', async () => {
+      const { service, users } = build(gic3 as never);
+      await service.updateMe('u1', { major_id: 'm-tc', year_level: 2 });
+      expect(users.update).toHaveBeenCalledWith(
+        { id: 'u1' },
+        expect.objectContaining({ major_id: 'm-tc', year_level: 2 }),
+      );
     });
 
-    await service.getMe('u1');
+    it('records a row, dated by the rollover, when the year went up', async () => {
+      const { service, captured } = build(gic3 as never);
+      await service.updateMe('u1', { major_id: 'm-gic', year_level: 4 });
+      expect(captured.values).toEqual([
+        {
+          user_id: 'u1',
+          from_year: 3,
+          to_year: 4,
+          major_id: 'm-gic',
+          rollover_at: ROLLOVER,
+        },
+      ]);
+      expect(captured.ignored).toBe(true);
+    });
 
-    expect(captured.values[0].major_id).toBe('m-tc');
-    expect(captured.values[0].to_year).toBe(2);
+    it('records the department they were promoted out of', async () => {
+      const { service, captured } = build({
+        year_level: 2,
+        major_id: 'm-tc',
+        major: MAJORS['m-tc'],
+      } as never);
+      await service.updateMe('u1', { major_id: 'm-gic', year_level: 3 });
+      expect(captured.values[0]).toMatchObject({
+        major_id: 'm-tc',
+        from_year: 2,
+        to_year: 3,
+      });
+    });
+
+    it('records nothing when the year stayed or went down', async () => {
+      const { service, captured } = build(gic3 as never);
+      await service.updateMe('u1', { major_id: 'm-ams', year_level: 3 });
+      expect(captured.values).toHaveLength(0);
+    });
+
+    it('keeps the answer when the history write fails', async () => {
+      const { service, users } = build(gic3 as never, { insertFails: true });
+      await expect(
+        service.updateMe('u1', { major_id: 'm-gic', year_level: 4 }),
+      ).resolves.toBeDefined();
+      expect(users.update).toHaveBeenCalled();
+    });
+
+    it('refuses half an answer', async () => {
+      const { service } = build(gic3 as never);
+      await expect(
+        service.updateMe('u1', { year_level: 4 }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it.each([
+      ['a year the department does not have', 'm-gic', 2],
+      ['a Foundation year past 2', 'm-tc', 3],
+      ['DFL', 'm-dfl', 1],
+      ['an unknown department', 'm-nope', 3],
+    ])('refuses %s', async (_why, major_id, year_level) => {
+      const { service } = build(gic3 as never);
+      await expect(
+        service.updateMe('u1', { major_id, year_level }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('refuses a change when no promotion is due', async () => {
+      const { service } = build(gic3 as never, { rolloverAt: null });
+      await expect(
+        service.updateMe('u1', { major_id: 'm-gic', year_level: 4 }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('refuses a year 5 student, who is never asked', async () => {
+      const { service } = build({ ...gic3, year_level: 5 } as never);
+      await expect(
+        service.updateMe('u1', { major_id: 'm-gic', year_level: 4 }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('still lets an incomplete profile be filled in, without stamping', async () => {
+      const { service, users, captured } = build({}, { rolloverAt: null });
+      await service.updateMe('u1', { major_id: 'm-tc', year_level: 1 });
+      expect(users.update).toHaveBeenCalledWith(
+        { id: 'u1' },
+        { major_id: 'm-tc', year_level: 1 },
+      );
+      expect(captured.values).toHaveLength(0);
+    });
   });
 });

@@ -23,6 +23,7 @@ import { TelegramModule } from './modules/telegram/telegram.module';
 import { RateLimitModule } from './common/rate-limit/rate-limit.module';
 import { HealthModule } from './modules/health/health.module';
 import { BooksModule } from './modules/books/books.module';
+import { FeedbackModule } from './modules/feedback/feedback.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { MulterExceptionFilter } from './common/filters/multer-exception.filter';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
@@ -58,6 +59,7 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
     // Registers the APP_GUARD that counts every request. See its module doc.
     RateLimitModule,
     BooksModule,
+    FeedbackModule,
     // Liveness/readiness probes for Docker and monitoring.
     HealthModule,
   ],

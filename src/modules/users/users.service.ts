@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
@@ -13,11 +14,9 @@ import { BUCKETS, StorageService } from '../storage/storage.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { PromotionSettingsService } from '../settings/promotion-settings.service';
 import { DepartmentModerator } from '../admin/entities/department-moderator.entity';
-import {
-  advanceYearLevel,
-  isRolloverDue,
-  needsDepartmentChoice,
-} from './utils/promotion';
+import { yearLevelsForMajor } from '../documents/utils/year-levels';
+import { Major } from '../majors/entities/major.entity';
+import { needsProfileConfirmation } from './utils/promotion';
 
 @Injectable()
 export class UsersService {
@@ -35,17 +34,12 @@ export class UsersService {
   ) {}
 
   async getMe(userId: string) {
-    let user = await this.users.findOne({
+    const user = await this.users.findOne({
       where: { id: userId },
       relations: { major: true },
     });
 
     if (!user) throw new NotFoundException('User not found');
-
-    // getMe is the app's first call on every load, which makes it the natural
-    // place to catch up on a promotion the student has not collected yet.
-    const promotion = await this.applyPendingPromotion(user);
-    user = promotion.user;
 
     // A count, not the list — the client is told THAT they moderate, never
     // which departments. Which ones is an authorisation detail and the server
@@ -86,129 +80,34 @@ export class UsersService {
           }
         : null,
       /**
-       * True when a Foundation year 2 student is owed the scheduled rollover:
-       * they have finished Foundation and the client must ask which department
-       * they joined. Computed here so the date rule lives in one place.
-       */
-      needs_department_choice:
-        needsDepartmentChoice(user.major?.acronym, user.year_level) &&
-        isRolloverDue(rolloverAt, user.promoted_rollover_at),
-      /**
-       * The year this request just moved the student up to, or null.
+       * True when a scheduled promotion has passed and this student has not
+       * yet said which department and year they are in now. The client sends
+       * them to the welcome page until they answer. Never true in year 5.
+       * Computed here so the date rule lives in one place.
        *
-       * Non-null on exactly one response: the one where the rollover was
-       * applied AND the year actually changed. The stamp written above makes
-       * the next call return null, so the client can show a notice once
-       * without needing to remember whether it already has.
-       *
-       * Null for the capped cases — year 5, and Foundation year 2, which gets
-       * the department prompt instead.
+       * The name is older than the rule: it once meant "Foundation year 2 must
+       * pick a department". Kept, because the router guard reads it.
        */
-      promoted_to_year: promotion.promotedToYear,
+      needs_department_choice: needsProfileConfirmation(
+        rolloverAt,
+        user.promoted_rollover_at,
+        user.year_level,
+        user.created_at,
+      ),
     };
   }
 
   /**
-   * Move a student up if a scheduled rollover has passed since they were last
-   * seen, and record that we did.
+   * Write the history row for a student whose answer to the promotion prompt
+   * moved them up a year.
    *
-   * Three cases:
-   *  - never seen before -> stamp where the schedule stands, move nobody. An
-   *    account cannot be advanced by a rollover that passed before it existed.
-   *  - Foundation year 2 -> left alone. Only the student can say which
-   *    department they joined, so getMe flags it and the client asks.
-   *  - anyone else -> one year, capped at their major's final year.
-   */
-  private async applyPendingPromotion(
-    user: User,
-  ): Promise<{ user: User; promotedToYear: number | null }> {
-    const rolloverAt = await this.promotionSettings.rolloverAt();
-    // The only promotion rule there is, now that the automatic July rollover is
-    // gone. Tracked by instant rather than by year, so a second rollover inside
-    // the same academic year still counts.
-    const rolloverDue = isRolloverDue(
-      rolloverAt,
-      user.promoted_rollover_at,
-      new Date(),
-      user.created_at,
-    );
-
-    // Nothing owed. Deliberately no write here: an unstamped account is one
-    // that has not had this rollover yet, and recording the schedule against
-    // it before the moment arrives is what used to skip the student entirely.
-    if (!rolloverDue) return { user, promotedToYear: null };
-
-    // Foundation year 2: leave the stamp STALE on purpose. It is what getMe
-    // reads to decide whether to ask, so stamping here would close out the
-    // rollover before the student has told us which department they joined,
-    // and the prompt would never appear. updateMe stamps it when they answer.
-    if (needsDepartmentChoice(user.major?.acronym, user.year_level))
-      return { user, promotedToYear: null };
-
-    // Record which rollover this was, so it fires once and a later one still can.
-    const updates: Partial<User> = { promoted_rollover_at: rolloverAt };
-    // Read before the assign below mutates `user` — this is what decides
-    // whether anything actually happened from the student's point of view.
-    const previousYear = user.year_level;
-
-    // An incomplete profile has no year to advance; the complete-profile prompt
-    // collects the current one directly, so stamping alone is right.
-    if (previousYear !== null) {
-      updates.year_level = advanceYearLevel(
-        user.major?.acronym,
-        previousYear,
-        1,
-      );
-    }
-
-    await this.users.update({ id: user.id }, updates);
-    Object.assign(user, updates);
-
-    /**
-     * Only a year that actually moved counts as a promotion.
-     *
-     * `advanceYearLevel` caps at the major's final year, so a year 5 student —
-     * or a Foundation year 2 one — is stamped as having received the rollover
-     * while staying put. Reporting that as a promotion would tell them
-     * something untrue and send them looking for a year that does not exist.
-     */
-    const nextYear = updates.year_level;
-    const promotedToYear =
-      previousYear !== null &&
-      nextYear !== undefined &&
-      nextYear !== null &&
-      nextYear > previousYear
-        ? nextYear
-        : null;
-
-    // Same condition the student is told about, so the log and the notice can
-    // never disagree. `rolloverAt` is non-null by here — isRolloverDue is false
-    // for a null schedule and we returned above — but it is checked rather than
-    // asserted, because the row is dated by it.
-    if (promotedToYear !== null && previousYear !== null && rolloverAt) {
-      await this.recordPromotion(
-        user,
-        previousYear,
-        promotedToYear,
-        rolloverAt,
-      );
-    }
-
-    return { user, promotedToYear };
-  }
-
-  /**
-   * Write the history row for a promotion that has just been applied.
+   * Best-effort on purpose. The new department and year are already saved, so
+   * a failure to write the log must cost the row, not the student's answer. It
+   * is also unrecoverable by retry: the stamp has been written, so this
+   * rollover will not ask them again.
    *
-   * Best-effort on purpose. The advance is already committed by the update
-   * above, and `getMe` is the call the entire app waits on before it renders —
-   * so a failure to write the log must cost the row, not the student's session.
-   * It is also unrecoverable by retry: the stamp has been written, so this
-   * rollover will never come round again for them.
-   *
-   * `orIgnore` rather than a read-then-insert: two `getMe` calls can be in
-   * flight at once (two tabs, or the two replicas behind the load balancer) and
-   * both will see the rollover as due. The unique key on
+   * `orIgnore` rather than a read-then-insert: two answers can be in flight at
+   * once (two tabs, or two backend replicas). The unique key on
    * (user_id, rollover_at) is what decides which one records it, instead of a
    * check that both would pass before either wrote.
    */
@@ -227,10 +126,9 @@ export class UsersService {
           from_year: fromYear,
           to_year: toYear,
           /**
-           * The department the promotion happened IN, captured now because the
-           * profile only ever holds the current one. A student's year 1 -> 2
-           * promotion happened in Foundation, and reading `major_id` back after
-           * they join a department would relabel it as that department's.
+           * The department the student was in BEFORE answering, passed in by
+           * the caller. A Foundation student who joins GIC was promoted out of
+           * Foundation, and the new `major_id` would relabel it as GIC's.
            */
           major_id: user.major_id ?? null,
           rollover_at: rolloverAt,
@@ -309,14 +207,20 @@ export class UsersService {
      * student who could retype them at will could read any cohort's restricted
      * documents. Only the two legitimate moments are allowed:
      *
-     *   - the profile is incomplete, so the complete-profile prompt is filling
-     *     it in for the first time;
-     *   - a rollover is due out of the foundation programme, so the
-     *     promotion prompt is asking which department they joined.
+     *   - the profile is incomplete, so the welcome page is filling it in for
+     *     the first time;
+     *   - a scheduled promotion has passed, so the welcome page is asking for
+     *     both again. Any department and any year it offers is accepted.
      *
      * Anything else is refused, which is also what makes the read-only fields
      * in ProfileView more than a suggestion.
      */
+    let promotion: {
+      user: User;
+      fromYear: number;
+      toYear: number;
+      rolloverAt: Date;
+    } | null = null;
     if (dto.major_id !== undefined || dto.year_level !== undefined) {
       const current = await this.users.findOne({
         where: { id: userId },
@@ -326,20 +230,37 @@ export class UsersService {
 
       const incomplete = !current.major_id || current.year_level === null;
       const rolloverAt = await this.promotionSettings.rolloverAt();
-      const promotionDue =
-        needsDepartmentChoice(current.major?.acronym, current.year_level) &&
-        isRolloverDue(rolloverAt, current.promoted_rollover_at);
+      const promotionDue = needsProfileConfirmation(
+        rolloverAt,
+        current.promoted_rollover_at,
+        current.year_level,
+        current.created_at,
+      );
 
       if (!incomplete && !promotionDue)
         throw new ForbiddenException(
           'Your department and year are set by the institute and cannot be changed here',
         );
 
-      // Answering the promotion prompt settles the rollover, so they are not
-      // asked again on the next page load. Only a real move counts — see the
-      // profile-save bug this replaced.
-      if (promotionDue && dto.major_id && dto.major_id !== current.major_id)
+      // Both, together: half an answer would leave a year from one department
+      // paired with another department.
+      if (!dto.major_id || dto.year_level === undefined)
+        throw new BadRequestException('Choose both your department and year');
+
+      await this.assertYearInDepartment(dto.major_id, dto.year_level);
+
+      // Answering settles this promotion, so they are not asked again on the
+      // next page load. `rolloverAt` is non-null whenever promotionDue is.
+      if (promotionDue && rolloverAt) {
         updates.promoted_rollover_at = rolloverAt;
+        if (current.year_level !== null && dto.year_level > current.year_level)
+          promotion = {
+            user: current,
+            fromYear: current.year_level,
+            toYear: dto.year_level,
+            rolloverAt,
+          };
+      }
     }
 
     if (Object.keys(updates).length === 0) {
@@ -364,11 +285,39 @@ export class UsersService {
       throw new InternalServerErrorException('Failed to update profile');
     }
 
+    // After the save, so the log never records an answer that was not kept.
+    if (promotion)
+      await this.recordPromotion(
+        promotion.user,
+        promotion.fromYear,
+        promotion.toYear,
+        promotion.rolloverAt,
+      );
+
     if (oldAvatarUrl && oldAvatarUrl !== dto.avatar_url) {
       await this.deleteAvatarFile(oldAvatarUrl);
     }
 
     return this.getMe(userId);
+  }
+
+  /**
+   * The year must exist in the chosen department: Foundation has years 1-2,
+   * departments 3-5. DFL is refused, as on the welcome page — nobody
+   * registers into it, and its uploads are visible to everyone anyway.
+   */
+  private async assertYearInDepartment(majorId: string, yearLevel: number) {
+    const major = await this.users.manager.findOne(Major, {
+      where: { id: majorId },
+      select: { id: true, acronym: true },
+    });
+    const acronym = major?.acronym ?? '';
+    if (!major || acronym.toLowerCase() === 'dfl')
+      throw new BadRequestException('Choose a valid department');
+    if (!yearLevelsForMajor(acronym).includes(yearLevel))
+      throw new BadRequestException(
+        `Year ${yearLevel} does not exist in ${acronym}`,
+      );
   }
 
   /** Removes an avatar file from storage given its public URL. Best-effort. */

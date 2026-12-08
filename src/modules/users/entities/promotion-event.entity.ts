@@ -34,7 +34,7 @@ import { Major } from '../../majors/entities/major.entity';
  * One row per student per rollover, enforced rather than assumed.
  *
  * `getMe` applies the promotion, and two of those can be in flight at once —
- * two browser tabs, or the two backend replicas behind the load balancer. The
+ * two browser tabs, or two backend replicas. The
  * year update is naturally idempotent (both compute the same next year), but a
  * second insert would show the student the same promotion twice. The rollover
  * instant identifies the event, so it is what makes the row unique.
@@ -56,9 +56,9 @@ export class PromotionEvent {
   from_year: number;
 
   /**
-   * The year they moved to. Always greater than `from_year` — a capped advance
-   * leaves the student where they were and writes no row, because there is no
-   * promotion to show them.
+   * The year they moved to. Always greater than `from_year` — an answer that
+   * kept or lowered the year writes no row, because there is no promotion to
+   * show.
    */
   @Column({ type: 'int' })
   to_year: number;
@@ -82,14 +82,14 @@ export class PromotionEvent {
   /**
    * The scheduled rollover this row is for — not when it was written.
    *
-   * The advance is applied lazily, on the student's next visit, so a student
-   * who was away for a fortnight would otherwise be shown a promotion dated to
-   * the day they came back rather than the day their year turned.
+   * The student answers on their next visit, so one who was away for a
+   * fortnight would otherwise be shown a promotion dated to the day they came
+   * back rather than the day their year turned.
    */
   @Column({ type: 'timestamptz' })
   rollover_at: Date;
 
-  /** When the row was written: the visit that collected the promotion. */
+  /** When the row was written: when the student answered. */
   @Column({ type: 'timestamptz', default: () => 'now()' })
   created_at: Date;
 }

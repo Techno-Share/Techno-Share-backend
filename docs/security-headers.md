@@ -44,9 +44,3 @@ Document bytes are served by **MinIO**, not by this process, so none of the
 above applies to a file download. What protects those is a different mechanism:
 a private bucket, a presigned URL minted only after authorisation, and a forced
 `Content-Disposition: attachment`. See `docs/file-upload.md`.
-
-## Before putting a proxy in front
-
-`app.set('trust proxy', false)` in `main.ts` is load-bearing for the rate
-limiter, not for these headers — but if nginx or Caddy is added, check it does
-not strip or duplicate any header above. See `docs/rate-limiting.md`.

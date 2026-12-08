@@ -7,7 +7,6 @@ import {
   ApiPayloadTooLargeResponse,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
-  getSchemaPath,
 } from '@nestjs/swagger';
 import { BEARER_AUTH } from './swagger.config';
 
@@ -64,11 +63,6 @@ export function envelope(
       message: { type: 'string', example: message },
     },
   };
-}
-
-/** The same envelope around a named DTO class. */
-export function envelopeOf(model: Parameters<typeof getSchemaPath>[0]) {
-  return envelope({ $ref: getSchemaPath(model) });
 }
 
 /** The envelope around a page of a paginated list. */

@@ -77,6 +77,35 @@ function sortDirection(order: SortOrder | undefined): 'ASC' | 'DESC' {
   return order === 'ASC' ? 'ASC' : 'DESC';
 }
 
+/**
+ * The review queue, newest submission first, across both kinds of row: new
+ * uploads, and files added to uploads already approved.
+ *
+ * The two come from separate queries, and were returned one after the other —
+ * so an added file sat below every new upload however recent it was. Rows are
+ * kept together per submission (`group_id`), because the queue renders one
+ * entry per submission, and each submission is placed by its newest row.
+ */
+export function sortQueueNewestFirst<
+  T extends { group_id: string; uploaded_at: Date | string },
+>(rows: T[]): T[] {
+  const groups = new Map<string, { latest: number; rows: T[] }>();
+  for (const row of rows) {
+    const at = new Date(row.uploaded_at).getTime();
+    const group = groups.get(row.group_id);
+    if (group) {
+      group.rows.push(row);
+      group.latest = Math.max(group.latest, at);
+    } else {
+      groups.set(row.group_id, { latest: at, rows: [row] });
+    }
+  }
+  // Array.prototype.sort is stable, so equal times keep the query's order.
+  return [...groups.values()]
+    .sort((a, b) => b.latest - a.latest)
+    .flatMap((g) => g.rows);
+}
+
 @Injectable()
 export class AdminService {
   constructor(
@@ -819,8 +848,8 @@ export class AdminService {
         major_id: majorId,
         year_level: yearLevel,
         // An admin has just said where this student sits, so they are not owed
-        // the current rollover — stamping it stops them being advanced again on
-        // their next visit.
+        // the current rollover — stamping it stops the welcome page asking
+        // them again on their next visit.
         promoted_rollover_at: await this.promotionSettings.rolloverAt(),
       },
     );
@@ -940,13 +969,16 @@ export class AdminService {
      * puts a freshly scheduled rollover in the table reading "0 of 40": without
      * it, a rollover nobody has collected yet produces no rows at all, and the
      * screen would be empty at exactly the moment an admin wants to watch it.
+     *
+     * Listed even while it is still in the future: the table is where the
+     * admin removes the scheduled date, so it has to be there to remove.
      */
     const ROLLOVERS = `
       with rollovers as (
         select distinct rollover_at from promotion_events
         union
         select $1::timestamptz
-         where $1::timestamptz is not null and $1::timestamptz <= now()
+         where $1::timestamptz is not null
       )`;
 
     type Raw = {
@@ -986,7 +1018,7 @@ export class AdminService {
       items: rows.map((r) => ({
         /** The instant the admin set — what the table is dated by. */
         rollover_at: r.rollover_at,
-        /** Distinct students who have collected this rollover so far. */
+        /** Distinct students whose answer to this rollover moved them up a year. */
         promoted_users: Number(r.promoted_users),
         /** Accounts that existed when it fired, so could be promoted by it. */
         eligible_users: Number(r.eligible_users),
@@ -1259,7 +1291,7 @@ export class AdminService {
       )
     ).flat();
 
-    return [...groupRows, ...fileRows];
+    return sortQueueNewestFirst([...groupRows, ...fileRows]);
   }
 
   // ─── Document group (review page) ──────────────────────────────────────────
@@ -1377,6 +1409,15 @@ export class AdminService {
         // upload's). Only ever 'pending' on a review_scope: 'file' row.
         file_status: doc.status,
         ...meta,
+        /**
+         * When this row entered the queue. For a file added to an approved
+         * upload that is the file's own time, not the upload's: otherwise a
+         * file attached today to a folder from last week reads "7 days ago"
+         * and sorts as a week old.
+         */
+        ...(reviewScope === 'file' && doc.created_at
+          ? { uploaded_at: doc.created_at }
+          : {}),
       })),
     );
   }
@@ -1643,8 +1684,8 @@ export class AdminService {
    * eventually makes it real. Driven by the hourly sweep in AdminScheduler.
    *
    * Rows are CLAIMED before anything is deleted — one UPDATE that stamps
-   * `files_purged_at` and returns what it stamped. Production runs two backend
-   * replicas, so both fire this cron: without the claim they would both read
+   * `files_purged_at` and returns what it stamped. With more than one backend
+   * replica, each fires this cron: without the claim they would both read
    * the same batch and both try to delete it. The stamp is the lock, and
    * Postgres settles the race.
    *

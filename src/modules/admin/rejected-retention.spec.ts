@@ -8,8 +8,8 @@ import { REJECTED_FILE_RETENTION_MS } from '../../common/retention';
  * questioned; this is what makes it real afterwards. Three things matter and
  * none of them are visible by reading the happy path:
  *
- *  - rows are CLAIMED before anything is deleted, because production runs two
- *    backend replicas and both fire the same cron;
+ *  - rows are CLAIMED before anything is deleted, because with more than one
+ *    backend replica each fires the same cron;
  *  - a storage failure RELEASES the claim, or those objects are abandoned in
  *    the bucket with nothing left pointing at them;
  *  - the cutoff is the retention window, not "everything rejected".

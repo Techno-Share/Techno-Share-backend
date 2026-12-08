@@ -15,3 +15,4 @@ export { TelegramLinkToken } from '../modules/telegram/entities/telegram-link-to
 export { AppSetting } from '../modules/settings/entities/app-setting.entity';
 export { UserBan } from '../modules/users/entities/user-ban.entity';
 export { PromotionEvent } from '../modules/users/entities/promotion-event.entity';
+export { Feedback } from '../modules/feedback/entities/feedback.entity';

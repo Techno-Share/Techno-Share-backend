@@ -7,11 +7,15 @@ import {
   Req,
   Res,
   HttpCode,
+  UseGuards,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { Request, Response, CookieOptions } from 'express';
 import { AuthService } from './auth.service';
+import { CORS_ORIGIN, frontendOrigin } from '../../config/cors-origins';
 import { randomBytes } from 'crypto';
-import { RegisterDto } from './dto/register.dto';
+import { RegisterDto, SetPasswordDto } from './dto/register.dto';
+import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { LoginDto } from './dto/login.dto';
 import {
   EmailDto,
@@ -22,6 +26,7 @@ import { RateLimitTier } from '../../common/rate-limit/rate-limit.decorator';
 import { contextFrom } from '../../common/alerts/request-context';
 import {
   ApiBadRequestResponse,
+  ApiBearerAuth,
   ApiConflictResponse,
   ApiCookieAuth,
   ApiCreatedResponse,
@@ -39,6 +44,7 @@ import {
 } from '../../common/swagger/api-responses.decorator';
 import {
   API_TAGS,
+  BEARER_AUTH,
   REFRESH_COOKIE_AUTH,
 } from '../../common/swagger/swagger.config';
 
@@ -47,7 +53,7 @@ const REFRESH_COOKIE = 'refresh_token';
 const OAUTH_STATE_COOKIE = 'g_oauth_state';
 
 // httpOnly cookie. The SPA and API are on different origins (localhost:5173 vs
-// :3000, or separate prod domains), so the cookie must be SameSite=None; Secure
+// :3000), so the cookie must be SameSite=None; Secure
 // to be stored/sent on credentialed cross-origin requests. Chrome treats
 // http://localhost as a secure context, so Secure works in local dev too.
 function refreshCookieOptions(maxAge: number): CookieOptions {
@@ -68,12 +74,11 @@ function readRefreshCookie(req: Request): string | undefined {
 @ApiTags(API_TAGS.auth)
 @Controller('auth')
 export class AuthController {
-  constructor(private authService: AuthService) {}
+  constructor(
+    private authService: AuthService,
+    private readonly config: ConfigService,
+  ) {}
 
-  /**
-   * Create the account and sign in, in one call. Mirrors login: same body
-   * shape back, same refresh cookie set.
-   */
   /**
    * Create the account. Does NOT sign anyone in.
    *
@@ -152,7 +157,7 @@ export class AuthController {
     // Returns a session, so the same cookie login sets is set here — a
     // confirmed address goes straight into the app rather than back to a
     // sign-in form it has already earned the right to skip.
-    const { message, user, accessToken, refreshToken } =
+    const { message, user, accessToken, refreshToken, needsPassword } =
       await this.authService.verifyEmailCode(dto.email, dto.code);
 
     res.cookie(
@@ -161,7 +166,38 @@ export class AuthController {
       refreshCookieOptions(this.authService.refreshTtlMs),
     );
 
-    return { message, user, token: accessToken };
+    return { message, user, token: accessToken, needs_password: needsPassword };
+  }
+
+  /**
+   * The first password of an account created without one.
+   *
+   * Sign-up asks for name and email only; confirming the code signs the
+   * account in (verify-email answers needs_password: true), and this is where
+   * the password is then chosen. Refused once a password exists: changing one
+   * goes through forgot/reset, which proves the inbox again.
+   */
+  @ApiOperation({
+    summary: 'Set the first password',
+    description:
+      'For an account created without a password (the sign-up form no longer asks for one). Requires the session that verify-email returned. Refused with 400 if the account already has a password; use forgot-password to change one.',
+  })
+  @ApiBearerAuth(BEARER_AUTH)
+  @ApiOkResponse({
+    description: 'Password set.',
+    schema: envelope({
+      type: 'object',
+      properties: { message: { type: 'string', example: 'Password set.' } },
+    }),
+  })
+  @UseGuards(JwtAuthGuard)
+  @Post('set-password')
+  @HttpCode(200)
+  setPassword(
+    @Req() req: Request & { user: { sub: string } },
+    @Body() dto: SetPasswordDto,
+  ) {
+    return this.authService.setInitialPassword(req.user.sub, dto.password);
   }
 
   /** Send the verification link again. Answers the same for any address. */
@@ -392,9 +428,7 @@ export class AuthController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    const frontend = (process.env.CORS_ORIGIN ?? 'http://localhost:5173').split(
-      ',',
-    )[0];
+    const frontend = frontendOrigin(this.config.get<string>(CORS_ORIGIN));
     const cookies = req.cookies as Record<string, string> | undefined;
     const expectedState = cookies?.[OAUTH_STATE_COOKIE];
     res.clearCookie(OAUTH_STATE_COOKIE, { path: '/' });
