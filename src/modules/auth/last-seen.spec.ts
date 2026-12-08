@@ -77,10 +77,13 @@ describe('last seen', () => {
   it('records activity for an accepted request', async () => {
     const { strategy, captured } = makeStrategy({ id: 'u-1', banned: false });
 
-    const result = await strategy.validate({ sub: 'u-1', email: 'a@itc.edu' });
+    const result = await strategy.validate({
+      sub: 'u-1',
+      email: 'a@gmail.com',
+    });
     await flush();
 
-    expect(result).toEqual({ sub: 'u-1', email: 'a@itc.edu' });
+    expect(result).toEqual({ sub: 'u-1', email: 'a@gmail.com' });
     expect(captured.updates).toBe(1);
   });
 
@@ -91,7 +94,7 @@ describe('last seen', () => {
   it('writes only when the stored timestamp is stale', async () => {
     const { strategy, captured } = makeStrategy({ id: 'u-1', banned: false });
 
-    await strategy.validate({ sub: 'u-1', email: 'a@itc.edu' });
+    await strategy.validate({ sub: 'u-1', email: 'a@gmail.com' });
     await flush();
 
     const clause = captured.where.join(' ');
@@ -103,7 +106,7 @@ describe('last seen', () => {
   it('takes the timestamp from the database', async () => {
     const { strategy, captured } = makeStrategy({ id: 'u-1', banned: false });
 
-    await strategy.validate({ sub: 'u-1', email: 'a@itc.edu' });
+    await strategy.validate({ sub: 'u-1', email: 'a@gmail.com' });
     await flush();
 
     const value = captured.set?.last_seen_at as () => string;
@@ -115,7 +118,7 @@ describe('last seen', () => {
     const { strategy, captured } = makeStrategy({ id: 'u-1', banned: true });
 
     await expect(
-      strategy.validate({ sub: 'u-1', email: 'a@itc.edu' }),
+      strategy.validate({ sub: 'u-1', email: 'a@gmail.com' }),
     ).rejects.toThrow('Account is banned');
     await flush();
 
@@ -126,7 +129,7 @@ describe('last seen', () => {
     const { strategy, captured } = makeStrategy(undefined);
 
     await expect(
-      strategy.validate({ sub: 'gone', email: 'a@itc.edu' }),
+      strategy.validate({ sub: 'gone', email: 'a@gmail.com' }),
     ).rejects.toThrow('Account no longer exists');
     await flush();
 
@@ -145,8 +148,8 @@ describe('last seen', () => {
     );
 
     await expect(
-      strategy.validate({ sub: 'u-1', email: 'a@itc.edu' }),
-    ).resolves.toEqual({ sub: 'u-1', email: 'a@itc.edu' });
+      strategy.validate({ sub: 'u-1', email: 'a@gmail.com' }),
+    ).resolves.toEqual({ sub: 'u-1', email: 'a@gmail.com' });
     await flush();
   });
 
@@ -160,7 +163,7 @@ describe('last seen', () => {
       { updateFails: true },
     );
 
-    await strategy.validate({ sub: 'u-1', email: 'a@itc.edu' });
+    await strategy.validate({ sub: 'u-1', email: 'a@gmail.com' });
     await flush();
 
     expect(warn).toHaveBeenCalledWith(

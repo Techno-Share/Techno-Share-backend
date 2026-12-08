@@ -11,11 +11,14 @@ import { ConfigService } from '@nestjs/config';
 import { createAdapter } from '@socket.io/redis-adapter';
 import type Redis from 'ioredis';
 import { RedisService } from '../../common/redis/redis.service';
+import { corsOrigins } from '../../config/cors-origins';
 
 // Real-time notifications over WebSocket (socket.io).
 @WebSocketGateway({
   cors: {
-    origin: (process.env.CORS_ORIGIN ?? 'http://localhost:5173').split(','),
+    // A decorator argument is evaluated before dependency injection exists, so
+    // this one reads process.env directly, through the same parser as main.ts.
+    origin: corsOrigins(process.env.CORS_ORIGIN),
     credentials: true,
   },
 })

@@ -1,5 +1,10 @@
 import { IsEmail, IsString, Matches, MinLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import {
+  PASSWORD_MESSAGE,
+  PASSWORD_PATTERN,
+  PASSWORD_RULE_DESCRIPTION,
+} from './auth-rules';
 
 /**
  * Confirming an address with the emailed code.
@@ -16,7 +21,7 @@ import { ApiProperty } from '@nestjs/swagger';
 export class VerifyCodeDto {
   @ApiProperty({
     description: 'The address the code was sent to.',
-    example: 'sophea.chan@itc.edu.kh',
+    example: 'sophea.chan@gmail.com',
     format: 'email',
   })
   @IsEmail({}, { message: 'Enter a valid email address' })
@@ -37,7 +42,7 @@ export class VerifyCodeDto {
 export class EmailDto {
   @ApiProperty({
     description: 'The address the code was sent to.',
-    example: 'sophea.chan@itc.edu.kh',
+    example: 'sophea.chan@gmail.com',
     format: 'email',
   })
   @IsEmail({}, { message: 'Enter a valid email address' })
@@ -48,7 +53,7 @@ export class ResetPasswordDto {
   /** Names the row, exactly as in VerifyCodeDto — bcrypt salts per row. */
   @ApiProperty({
     description: 'The address the code was sent to.',
-    example: 'sophea.chan@itc.edu.kh',
+    example: 'sophea.chan@gmail.com',
     format: 'email',
   })
   @IsEmail({}, { message: 'Enter a valid email address' })
@@ -65,15 +70,18 @@ export class ResetPasswordDto {
   code: string;
 
   /**
-   * Same floor as registration. A reset that accepted a weaker password than
-   * sign-up would be a way around the rule rather than a way back in.
+   * Same rule as registration (the 8-4 rule). A reset that accepted a weaker
+   * password than sign-up would be a way around the rule rather than a way
+   * back in. The email is NOT restricted to Gmail here: an existing account on
+   * another domain must still be able to reset.
    */
   @ApiProperty({
-    description: 'The new password, at least 8 characters.',
+    description: `The new password. ${PASSWORD_RULE_DESCRIPTION}`,
     minLength: 8,
     format: 'password',
   })
   @IsString()
   @MinLength(8, { message: 'Password must be at least 8 characters' })
+  @Matches(PASSWORD_PATTERN, { message: PASSWORD_MESSAGE })
   password: string;
 }

@@ -46,7 +46,7 @@ export class UpdateUserDto {
 
   @ApiPropertyOptional({
     description:
-      'Department. Settable once through the welcome page; with year_level it decides which documents are visible.',
+      'Department. Set through the welcome page, once at sign-up and again after each scheduled promotion; sent together with year_level, which it decides visibility with.',
     format: 'uuid',
   })
   @IsOptional()

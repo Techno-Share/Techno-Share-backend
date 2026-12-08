@@ -4,6 +4,7 @@ import { AppModule } from './app.module';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { parseTrustProxyHops, TRUST_PROXY_HOPS } from './config/trust-proxy';
+import { CORS_ORIGIN, corsOrigins } from './config/cors-origins';
 import cookieParser from 'cookie-parser';
 import { securityHeaders } from './common/security/helmet.config';
 import { RedactingLogger } from './common/logging/redacting.logger';
@@ -54,7 +55,7 @@ async function bootstrap() {
 
   app.use(cookieParser());
   app.enableCors({
-    origin: (process.env.CORS_ORIGIN ?? 'http://localhost:5173').split(','),
+    origin: corsOrigins(app.get(ConfigService).get<string>(CORS_ORIGIN)),
     credentials: true,
   });
   app.useGlobalPipes(

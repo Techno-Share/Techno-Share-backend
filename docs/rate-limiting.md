@@ -141,7 +141,10 @@ read the count before either writes, and a limit of 5 admits 6. Redis runs a
 script to completion before serving anything else, which makes the whole
 decision one indivisible step. The byte quota uses the same approach for the
 same reason — `upload-quota.redis.spec.ts` fires six simultaneous 2 MB uploads
-at a 10 MB budget and asserts that exactly five are admitted.
+at a 10 MB budget and asserts that exactly five are admitted, and does the same
+for the request counters. It needs a real server, so it runs only when
+`REDIS_TEST_URL` is set (CI has no Redis and skips it):
+`REDIS_TEST_URL=redis://127.0.0.1:6379 npx jest upload-quota.redis`.
 
 ### What happens when Redis is down
 
@@ -203,14 +206,14 @@ misconfigured.
 
 ## TODO
 
-**Upload byte quota.** The planned 500 MB/hour/user is *not* implemented. The
-`upload` tier bounds how often an upload arrives, never how large one is, and
-uploads still use multer `memoryStorage()` — 10 files × 20 MB means one accepted
-request can hold 200 MB of RAM. Counting bytes needs somewhere durable to
-accumulate them per user per hour, which is a subsystem rather than a limit, and
-building it on the in-memory store would lose the count on every deploy. The
-real fix for the memory exposure is streaming uploads to S3; that is independent
-of rate limiting and should not be mistaken for it.
+**Uploads are held in memory.** The byte quota is implemented
+(`UploadQuotaService`, counted in Redis): by default one full batch per user per
+hour (`MAX_BATCH_BYTES`, the file cap times the per-request cap), configurable
+with `UPLOAD_MAX_BYTES_PER_WINDOW` and `UPLOAD_BYTE_WINDOW_SECONDS`. What is
+still open is memory: uploads use multer `memoryStorage()`, so one accepted
+request can hold a full batch (10 files × 50 MB) in RAM before anything checks
+it. The fix is streaming uploads to storage, which is independent of rate
+limiting and should not be mistaken for it.
 
 **Both subsystems, one dependency.** Redis is now on the request path for every
 route (the tiers) and every upload (the byte quota). It degrades rather than

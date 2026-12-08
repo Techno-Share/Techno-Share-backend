@@ -1,6 +1,7 @@
 import {
   IsEmail,
   IsNotEmpty,
+  IsOptional,
   IsString,
   Matches,
   MaxLength,
@@ -11,6 +12,13 @@ import {
   PERSON_NAME_PATTERN,
 } from '../../../common/dto/text-patterns';
 import { ApiProperty } from '@nestjs/swagger';
+import {
+  GMAIL_MESSAGE,
+  GMAIL_PATTERN,
+  PASSWORD_MESSAGE,
+  PASSWORD_PATTERN,
+  PASSWORD_RULE_DESCRIPTION,
+} from './auth-rules';
 
 /**
  * One capital or Khmer character, then letters, and nothing else.
@@ -61,20 +69,43 @@ export class RegisterDto {
 
   @ApiProperty({
     description:
-      'Must be unused. A six-digit code is sent here and the account cannot sign in until it is confirmed.',
-    example: 'sophea.chan@itc.edu.kh',
+      'A @gmail.com address, unused. A six-digit code is sent here and the account cannot sign in until it is confirmed.',
+    example: 'sophea.chan@gmail.com',
     format: 'email',
   })
   @IsEmail({}, { message: 'Enter a valid email address' })
+  @Matches(GMAIL_PATTERN, { message: GMAIL_MESSAGE })
   email: string;
 
+  /**
+   * Optional. The sign-up form no longer asks for it: the password is set after
+   * the address is confirmed, through POST /auth/set-password. Still accepted
+   * so an older client that sends it keeps working, under the same rule.
+   */
   @ApiProperty({
-    description: 'At least 8 characters.',
-    example: 'correct-horse-battery',
+    description: `Optional; normally set after verification with POST /auth/set-password. ${PASSWORD_RULE_DESCRIPTION}`,
+    example: 'Correct-Horse-9',
+    minLength: 8,
+    format: 'password',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(8, { message: 'Password must be at least 8 characters' })
+  @Matches(PASSWORD_PATTERN, { message: PASSWORD_MESSAGE })
+  password?: string;
+}
+
+/** The first password of an account created without one. */
+export class SetPasswordDto {
+  @ApiProperty({
+    description: PASSWORD_RULE_DESCRIPTION,
+    example: 'Correct-Horse-9',
     minLength: 8,
     format: 'password',
   })
   @IsString()
   @MinLength(8, { message: 'Password must be at least 8 characters' })
+  @Matches(PASSWORD_PATTERN, { message: PASSWORD_MESSAGE })
   password: string;
 }

@@ -28,7 +28,10 @@ export type AlertKind =
   | 'code.burned'
   | 'password.reset'
   | 'refresh.reuse'
-  | 'server.error';
+  | 'server.error'
+  | 'feedback.bug'
+  | 'feedback.feature'
+  | 'feedback.other';
 
 /**
  * What a login alert says about who, and how.
@@ -53,7 +56,28 @@ interface Alert {
   fields: Record<string, string | number | undefined>;
   /** Groups repeats: identical signatures inside the window are coalesced. */
   signature?: string;
+  /**
+   * Free text shown under the block, outside <pre>, so a long message wraps
+   * instead of running off the side. Escaped like everything else.
+   */
+  body?: string;
 }
+
+/** What a feedback alert carries. */
+export interface FeedbackAlert {
+  id: string;
+  type: 'bug' | 'feature' | 'other';
+  message: string;
+  pageUrl?: string;
+  name?: string;
+  email?: string;
+}
+
+const FEEDBACK_TITLE: Record<FeedbackAlert['type'], string> = {
+  bug: '🐞 Bug Report',
+  feature: '💡 Feature Idea',
+  other: '💬 Feedback',
+};
 
 /**
  * Which topic each kind belongs in, when the chat is a forum.
@@ -81,9 +105,22 @@ const TOPIC_OF: Record<AlertKind, TopicGroup> = {
   // TELEGRAM_TOPIC_SECURITY to move it somewhere of its own.
   'refresh.reuse': 'errors',
   'server.error': 'errors',
+
+  // Written by people, not raised by the system: a topic per type, so bugs
+  // are not buried under ideas and neither is buried under login noise.
+  'feedback.bug': 'feedbackBug',
+  'feedback.feature': 'feedbackFeature',
+  'feedback.other': 'feedbackOther',
 };
 
-type TopicGroup = 'login' | 'registration' | 'otp' | 'errors';
+type TopicGroup =
+  | 'login'
+  | 'registration'
+  | 'otp'
+  | 'errors'
+  | 'feedbackBug'
+  | 'feedbackFeature'
+  | 'feedbackOther';
 
 /** Env var per group. Unset means "post to the group's General topic". */
 const TOPIC_ENV: Record<TopicGroup, string> = {
@@ -91,6 +128,9 @@ const TOPIC_ENV: Record<TopicGroup, string> = {
   registration: 'TELEGRAM_TOPIC_REGISTRATION',
   otp: 'TELEGRAM_TOPIC_OTP',
   errors: 'TELEGRAM_TOPIC_SERVER_ERRORS',
+  feedbackBug: 'TELEGRAM_TOPIC_FEEDBACK_BUG',
+  feedbackFeature: 'TELEGRAM_TOPIC_FEEDBACK_FEATURE',
+  feedbackOther: 'TELEGRAM_TOPIC_FEEDBACK_OTHER',
 };
 
 /** Repeats of one signature inside this window are folded into a count. */
@@ -318,6 +358,27 @@ export class DevAlertService {
     });
   }
 
+  /**
+   * Feedback from the feedback page. The signature is the row id, so two
+   * reports are never folded into one; the row in the feedback table is the
+   * record if this message is throttled or Telegram is down.
+   */
+  feedback(fb: FeedbackAlert, ctx?: RequestCtx) {
+    this.queue({
+      kind: `feedback.${fb.type}`,
+      title: FEEDBACK_TITLE[fb.type],
+      signature: `feedback:${fb.id}`,
+      fields: {
+        USER: fb.name,
+        LOGIN: fb.email,
+        PAGE: fb.pageUrl?.slice(0, 200),
+        ID: fb.id,
+        ...this.requestFields(ctx),
+      },
+      body: fb.message,
+    });
+  }
+
   // ─── Delivery ────────────────────────────────────────────────────────────
 
   /**
@@ -412,7 +473,9 @@ export class DevAlertService {
         ? `\n<i>+${heldSincePrevious} identical suppressed in the last minute</i>`
         : '';
 
-    return `<b>${this.escape(alert.title)}</b>\n<pre>${block}</pre>${repeat}`;
+    const body = alert.body ? `\n${this.escape(alert.body)}` : '';
+
+    return `<b>${this.escape(alert.title)}</b>\n<pre>${block}</pre>${body}${repeat}`;
   }
 
   /**

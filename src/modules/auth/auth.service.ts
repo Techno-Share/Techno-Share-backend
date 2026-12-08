@@ -22,10 +22,18 @@ import { DevAlertService } from '../../common/alerts/dev-alert.service';
 import type { RequestCtx } from '../../common/alerts/request-context';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { isGmailAddress } from './dto/auth-rules';
 import { OAuth2Client } from 'google-auth-library';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomInt, randomUUID } from 'crypto';
 import ms from 'ms';
+
+/**
+ * Shown on the login page (the callback redirects with it as google_error)
+ * when a Google account outside Gmail tries to create an account.
+ */
+export const GOOGLE_GMAIL_ONLY_MESSAGE =
+  'Only @gmail.com Google accounts can sign up';
 
 @Injectable()
 export class AuthService {
@@ -92,8 +100,8 @@ export class AuthService {
   private readonly securityLog = new Logger('AuthSecurity');
 
   // ─── Registration ─────────────────────────────────────────────────────────
-  // One step: register() writes the user and returns the same token pair as
-  // login. Nothing is emailed and nothing is staged.
+  // register() writes the user and emails a verification code; it returns no
+  // tokens. verifyEmailCode() confirms the address and signs the account in.
 
   private get refreshSecret(): string {
     return this.config.getOrThrow<string>('JWT_REFRESH_SECRET');
@@ -137,15 +145,36 @@ export class AuthService {
   }
 
   /**
-   * Create the account and sign them in, in one request.
+   * Create the account and email a six-digit verification code. Does NOT sign
+   * anyone in: login refuses until verifyEmailCode() has confirmed the address.
    *
-   * There is no email-ownership check any more: the address is whatever the
-   * student types. The email stays unique, so a second sign-up with it is
-   * rejected rather than silently shadowing the first. The student ID is
+   * The email is stored lower-cased and stays unique, so a second sign-up with
+   * it is rejected rather than silently shadowing the first. The student ID is
    * collected later, by the complete-profile prompt.
    */
   async register(dto: RegisterDto, ctx?: RequestCtx) {
     const email = dto.email.trim().toLowerCase();
+
+    // An unfinished sign-up (never verified, no password, not Google) is picked
+    // up again rather than refused: the name is updated and a fresh code sent.
+    // Nobody has proved they own the address yet, so there is nothing of
+    // anyone's to protect, and refusing would strand the person who closed the
+    // tab before typing the code.
+    const unfinished = await this.findByEmail(email);
+    if (
+      unfinished &&
+      !unfinished.email_verified_at &&
+      !unfinished.password_hash &&
+      !unfinished.google_id
+    ) {
+      unfinished.first_name = dto.first_name.trim();
+      unfinished.last_name = dto.last_name.trim();
+      if (dto.password)
+        unfinished.password_hash = await bcrypt.hash(dto.password, 10);
+      const resumed = await this.users.save(unfinished);
+      await this.issueEmailToken(resumed, 'verify');
+      return this.registeredResponse();
+    }
 
     await this.assertEmailFree(email);
 
@@ -156,8 +185,12 @@ export class AuthService {
           first_name: dto.first_name.trim(),
           last_name: dto.last_name.trim(),
           email,
-          // Cost 10 — must match the compare in login().
-          password_hash: await bcrypt.hash(dto.password, 10),
+          // No password yet, normally: it is set after the address is
+          // confirmed (setInitialPassword). Cost 10 when an older client sends
+          // one, which must match the compare in login().
+          password_hash: dto.password
+            ? await bcrypt.hash(dto.password, 10)
+            : null,
         }),
       );
     } catch (err) {
@@ -179,11 +212,41 @@ export class AuthService {
       ctx,
     );
 
+    return this.registeredResponse();
+  }
+
+  private registeredResponse() {
     return {
       message:
         'Account created. Enter the 6-digit code we emailed you to confirm your address.',
       expires_in: this.codeTtlSeconds,
     };
+  }
+
+  /**
+   * Set the first password of an account that was created without one.
+   *
+   * Sign-up no longer asks for a password: the address is confirmed first
+   * (verifyEmailCode signs the account in), then the password is chosen here.
+   * Only ever a FIRST password. An account that already has one changes it
+   * through the reset flow, which proves ownership of the inbox again; this
+   * endpoint only needs a session, so letting it overwrite a password would
+   * make a stolen session enough to lock the owner out.
+   */
+  async setInitialPassword(userId: string, password: string) {
+    const user = await this.users.findOne({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException();
+    if (user.password_hash) {
+      throw new BadRequestException(
+        'This account already has a password. Use "Forgot password?" to change it.',
+      );
+    }
+    await this.users.update(
+      { id: user.id },
+      // Cost 10 — must match the compare in login().
+      { password_hash: await bcrypt.hash(password, 10) },
+    );
+    return { message: 'Password set.' };
   }
 
   private async assertEmailFree(email: string) {
@@ -200,10 +263,10 @@ export class AuthService {
   }
 
   async login(dto: LoginDto, ctx?: RequestCtx) {
-    // Find user (password_hash is select:true by default here)
-    const user = await this.users.findOne({
-      where: { email: dto.email },
-    });
+    // Case-insensitive, like every other lookup by address: register() stores
+    // the email lower-cased, so an exact match would lock out anyone who types
+    // it with a capital letter. (password_hash is select:true by default.)
+    const user = await this.findByEmail(dto.email);
 
     if (!user) {
       // The caller is told only "invalid email or password"; the developer
@@ -216,11 +279,19 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    // Created through Google, so there is nothing to compare against. Said
-    // explicitly — "invalid password" would send them round in circles.
+    // No password to compare against. Said explicitly either way — "invalid
+    // password" would send them round in circles.
     if (!user.password_hash) {
+      // Created through Google.
+      if (user.google_id) {
+        throw new UnauthorizedException(
+          'This account signs in with Google — use the Google button',
+        );
+      }
+      // Confirmed by email, but the tab was closed before a password was set.
+      // "Forgot password?" sends a code and sets one (see forgotPassword).
       throw new UnauthorizedException(
-        'This account signs in with Google — use the Google button',
+        'This account has no password yet. Use "Forgot password?" to set one.',
       );
     }
 
@@ -400,6 +471,22 @@ export class AuthService {
         byEmail.email_verified_at ??= new Date();
         user = await this.users.save(byEmail);
       } else {
+        // A NEW account, so the sign-up rule applies: Gmail only, the same as
+        // register(). Checked here and not above, so a Google account already
+        // linked, or matching an existing account, keeps signing in whatever
+        // its domain. A Workspace address (name@itc.edu.kh through Google) is
+        // refused rather than quietly becoming the one non-Gmail sign-up path.
+        if (!isGmailAddress(email)) {
+          this.alerts.loginFailed(
+            {
+              login: 'Google OAuth',
+              reason: 'not a @gmail.com account (new sign-up refused)',
+            },
+            ctx,
+          );
+          throw new UnauthorizedException(GOOGLE_GMAIL_ONLY_MESSAGE);
+        }
+
         const [fallbackFirst, ...fallbackRest] = (payload.name ?? email).split(
           ' ',
         );
@@ -658,6 +745,9 @@ export class AuthService {
       user: safeUser,
       accessToken,
       refreshToken,
+      // The sign-up form collects the password after this step. True for an
+      // account created without one, so the client knows to ask for it.
+      needsPassword: !password_hash,
     };
   }
 
@@ -698,9 +788,13 @@ export class AuthService {
   async forgotPassword(email: string, ctx?: RequestCtx) {
     const user = await this.findByEmail(email);
 
+    // A verified account with a password, or a verified email account that
+    // never got one (the tab closed between confirming and choosing it): reset
+    // is how that person sets their first password. A Google-only account has
+    // no password of ours to reset.
     if (
-      user?.password_hash &&
-      user.email_verified_at &&
+      user?.email_verified_at &&
+      (user.password_hash || !user.google_id) &&
       !(await this.bans.isBanned(user.id))
     ) {
       await this.issueEmailToken(user, 'reset');

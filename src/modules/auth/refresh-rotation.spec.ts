@@ -107,7 +107,7 @@ describe('refresh token rotation', () => {
     findOne: () =>
       Promise.resolve({
         id: USER_ID,
-        email: 'student@itc.edu.kh',
+        email: 'student@gmail.com',
       } as User),
   };
 

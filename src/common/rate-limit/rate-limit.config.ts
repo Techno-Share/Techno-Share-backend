@@ -126,6 +126,9 @@ export const RATE_LIMIT_TIERS = {
     { name: 'book-request', limit: 10, ttlMs: 1 * HOUR, key: 'user' },
   ],
 
+  /** Each one is a row and a Telegram message read by a person. */
+  feedback: [{ name: 'feedback', limit: 5, ttlMs: 1 * HOUR, key: 'user' }],
+
   /** Each call writes a row and invalidates the previous token. */
   'telegram-link': [
     { name: 'telegram-link', limit: 5, ttlMs: 10 * MINUTE, key: 'user' },

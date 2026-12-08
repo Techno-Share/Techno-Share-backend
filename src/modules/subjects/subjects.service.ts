@@ -15,7 +15,6 @@ import { CreateSubjectDto } from './dto/create-subject.dto';
 import { UpdateSubjectDto } from './dto/update-subject.dto';
 import { acronymFromName } from '../../common/utils/acronym';
 import { ModerationService } from '../admin/moderation.service';
-import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class SubjectsService {
@@ -23,7 +22,6 @@ export class SubjectsService {
     @InjectRepository(Subject)
     private readonly subjects: Repository<Subject>,
     private readonly storage: StorageService,
-    private readonly notifications: NotificationsService,
     private readonly moderation: ModerationService,
   ) {}
 

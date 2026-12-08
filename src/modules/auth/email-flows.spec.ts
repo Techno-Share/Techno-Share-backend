@@ -249,7 +249,7 @@ describe('email verification and password reset', () => {
     );
   });
 
-  async function register(email = 'dara@itc.edu.kh', password = 'pass-word-1') {
+  async function register(email = 'dara@gmail.com', password = 'pass-word-1') {
     return service.register({
       first_name: 'Sok',
       last_name: 'Dara',
@@ -269,7 +269,7 @@ describe('email verification and password reset', () => {
 
       expect(users.rows[0].email_verified_at).toBeFalsy();
       expect(sent).toHaveLength(1);
-      expect(sent[0]).toMatchObject({ to: 'dara@itc.edu.kh', kind: 'verify' });
+      expect(sent[0]).toMatchObject({ to: 'dara@gmail.com', kind: 'verify' });
       expect(sent[0].body).toMatch(/^\d{6}$/);
     });
 
@@ -278,7 +278,7 @@ describe('email verification and password reset', () => {
 
       await expect(
         service.login({
-          email: 'dara@itc.edu.kh',
+          email: 'dara@gmail.com',
           password: 'pass-word-1',
         } as never),
       ).rejects.toBeInstanceOf(ForbiddenException);
@@ -286,7 +286,7 @@ describe('email verification and password reset', () => {
       // The code exists so the client can tell this apart from a ban, which is
       // also a 403 but must not be offered a "resend the link" button.
       await service
-        .login({ email: 'dara@itc.edu.kh', password: 'pass-word-1' } as never)
+        .login({ email: 'dara@gmail.com', password: 'pass-word-1' } as never)
         .catch((e: ForbiddenException) => {
           expect(e.getResponse()).toMatchObject({
             code: 'EMAIL_NOT_VERIFIED',
@@ -296,11 +296,22 @@ describe('email verification and password reset', () => {
 
     it('lets the account in once the code is entered', async () => {
       await register();
-      await service.verifyEmailCode('dara@itc.edu.kh', codeFrom(sent[0]));
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
 
       expect(users.rows[0].email_verified_at).toBeInstanceOf(Date);
       const session = await service.login({
-        email: 'dara@itc.edu.kh',
+        email: 'dara@gmail.com',
+        password: 'pass-word-1',
+      } as never);
+      expect(session.accessToken).toBeTruthy();
+    });
+
+    it('matches the address case-insensitively at login, as it is stored lower-cased', async () => {
+      await register();
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
+
+      const session = await service.login({
+        email: '  Dara@Gmail.com ',
         password: 'pass-word-1',
       } as never);
       expect(session.accessToken).toBeTruthy();
@@ -309,7 +320,7 @@ describe('email verification and password reset', () => {
     it('signs the account in as it confirms, rather than sending it to a login form', async () => {
       await register();
       const result = await service.verifyEmailCode(
-        'dara@itc.edu.kh',
+        'dara@gmail.com',
         codeFrom(sent[0]),
       );
 
@@ -317,21 +328,21 @@ describe('email verification and password reset', () => {
       // a login asks for, so asking for the password again buys nothing.
       expect(result.accessToken).toBeTruthy();
       expect(result.refreshToken).toBeTruthy();
-      expect(result.user).toMatchObject({ email: 'dara@itc.edu.kh' });
+      expect(result.user).toMatchObject({ email: 'dara@gmail.com' });
       // Never the hash, here or anywhere else.
       expect(result.user).not.toHaveProperty('password_hash');
     });
 
     it('still refuses to sign anyone in from a password reset', async () => {
       await register();
-      await service.verifyEmailCode('dara@itc.edu.kh', codeFrom(sent[0]));
-      await service.forgotPassword('dara@itc.edu.kh');
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
+      await service.forgotPassword('dara@gmail.com');
 
       // The difference is who is holding the secret. A reset link reaches
       // people who have forgotten their password, so a session there would be
       // granted to whoever opened the mail and nobody else.
       const result = await service.resetPassword(
-        'dara@itc.edu.kh',
+        'dara@gmail.com',
         codeFrom(sent[1]),
         'brand-new-pass',
       );
@@ -339,14 +350,138 @@ describe('email verification and password reset', () => {
     });
   });
 
+  describe('sign-up without a password, chosen after verifying', () => {
+    async function registerNoPassword(email = 'dara@gmail.com') {
+      return service.register({
+        first_name: 'Sok',
+        last_name: 'Dara',
+        email,
+      } as never);
+    }
+
+    it('creates the account with no password and still sends the code', async () => {
+      await registerNoPassword();
+
+      expect(users.rows).toHaveLength(1);
+      expect(users.rows[0].password_hash).toBeNull();
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ to: 'dara@gmail.com', kind: 'verify' });
+    });
+
+    it('signs in on verify and says a password is still needed', async () => {
+      await registerNoPassword();
+
+      const result = await service.verifyEmailCode(
+        'dara@gmail.com',
+        codeFrom(sent[0]),
+      );
+
+      expect(result.accessToken).toBeTruthy();
+      expect(result.needsPassword).toBe(true);
+    });
+
+    it('does not ask again for an account that registered with a password', async () => {
+      await register();
+
+      const result = await service.verifyEmailCode(
+        'dara@gmail.com',
+        codeFrom(sent[0]),
+      );
+      expect(result.needsPassword).toBe(false);
+    });
+
+    it('sets the first password once, after which login works', async () => {
+      await registerNoPassword();
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
+
+      await service.setInitialPassword(users.rows[0].id, 'Correct-Horse-9');
+
+      const session = await service.login({
+        email: 'dara@gmail.com',
+        password: 'Correct-Horse-9',
+      } as never);
+      expect(session.accessToken).toBeTruthy();
+    });
+
+    it('refuses to overwrite an existing password: changing one goes through reset', async () => {
+      await registerNoPassword();
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
+      await service.setInitialPassword(users.rows[0].id, 'Correct-Horse-9');
+
+      await expect(
+        service.setInitialPassword(users.rows[0].id, 'Another-Horse-9'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(
+        await bcrypt.compare('Correct-Horse-9', users.rows[0].password_hash!),
+      ).toBe(true);
+    });
+
+    it('picks an unfinished sign-up up again instead of saying it exists', async () => {
+      await registerNoPassword();
+      await service.register({
+        first_name: 'Sophea',
+        last_name: 'Chan',
+        email: 'Dara@Gmail.com',
+      } as never);
+
+      expect(users.rows).toHaveLength(1);
+      expect(users.rows[0]).toMatchObject({
+        first_name: 'Sophea',
+        last_name: 'Chan',
+      });
+      expect(sent).toHaveLength(2);
+    });
+
+    it('still refuses a second sign-up once the address is verified', async () => {
+      await registerNoPassword();
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
+
+      await expect(registerNoPassword()).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('points a verified account with no password at "Forgot password?"', async () => {
+      await registerNoPassword();
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
+
+      await expect(
+        service.login({
+          email: 'dara@gmail.com',
+          password: 'Whatever-1',
+        } as never),
+      ).rejects.toThrow(/no password yet/);
+    });
+
+    it('lets "Forgot password?" set the first password if the tab was closed', async () => {
+      await registerNoPassword();
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
+
+      await service.forgotPassword('dara@gmail.com');
+      const reset = sent.find((s) => s.kind === 'reset');
+      expect(reset).toBeDefined();
+
+      await service.resetPassword(
+        'dara@gmail.com',
+        codeFrom(reset!),
+        'Correct-Horse-9',
+      );
+      const session = await service.login({
+        email: 'dara@gmail.com',
+        password: 'Correct-Horse-9',
+      } as never);
+      expect(session.accessToken).toBeTruthy();
+    });
+  });
+
   describe('the secret itself', () => {
     it('works once — a spent code is not accepted again', async () => {
       await register();
       const code = codeFrom(sent[0]);
-      await service.verifyEmailCode('dara@itc.edu.kh', code);
+      await service.verifyEmailCode('dara@gmail.com', code);
 
       await expect(
-        service.verifyEmailCode('dara@itc.edu.kh', code),
+        service.verifyEmailCode('dara@gmail.com', code),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
@@ -355,7 +490,7 @@ describe('email verification and password reset', () => {
       emailTokens.rows[0].expires_at = new Date(Date.now() - 1000);
 
       await expect(
-        service.verifyEmailCode('dara@itc.edu.kh', codeFrom(sent[0])),
+        service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0])),
       ).rejects.toThrow(/expired/i);
       // Burned rather than left lying around for the clock to be argued with.
       expect(emailTokens.live).toHaveLength(0);
@@ -369,7 +504,7 @@ describe('email verification and password reset', () => {
       // when the reset door goes looking — one table, two keyholes.
       await expect(
         service.resetPassword(
-          'dara@itc.edu.kh',
+          'dara@gmail.com',
           codeFrom(sent[0]),
           'new-password-1',
         ),
@@ -388,8 +523,8 @@ describe('email verification and password reset', () => {
 
     it('stores the reset code under bcrypt as well', async () => {
       await register();
-      await service.verifyEmailCode('dara@itc.edu.kh', codeFrom(sent[0]));
-      await service.forgotPassword('dara@itc.edu.kh');
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
+      await service.forgotPassword('dara@gmail.com');
 
       // Both purposes are six digits now, so both need the slow hash. A
       // SHA-256 here would be the more dangerous of the two to leak.
@@ -399,11 +534,11 @@ describe('email verification and password reset', () => {
 
     it('supersedes the previous one, so an old inbox cannot be used later', async () => {
       await register();
-      await service.verifyEmailCode('dara@itc.edu.kh', codeFrom(sent[0]));
-      await service.forgotPassword('dara@itc.edu.kh');
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
+      await service.forgotPassword('dara@gmail.com');
       const first = codeFrom(sent[1]);
 
-      await service.forgotPassword('dara@itc.edu.kh');
+      await service.forgotPassword('dara@gmail.com');
       const second = codeFrom(sent[2]);
 
       expect(first).not.toBe(second);
@@ -412,10 +547,10 @@ describe('email verification and password reset', () => {
       // no longer matches the live row — refused in the same words as any
       // other wrong code, which is all an attacker should learn.
       await expect(
-        service.resetPassword('dara@itc.edu.kh', first, 'new-password-1'),
+        service.resetPassword('dara@gmail.com', first, 'new-password-1'),
       ).rejects.toBeInstanceOf(BadRequestException);
       const ok = await service.resetPassword(
-        'dara@itc.edu.kh',
+        'dara@gmail.com',
         second,
         'new-password-1',
       );
@@ -439,7 +574,7 @@ describe('email verification and password reset', () => {
       const bad = wrong(codeFrom(sent[0]));
 
       await expect(
-        service.verifyEmailCode('dara@itc.edu.kh', bad),
+        service.verifyEmailCode('dara@gmail.com', bad),
       ).rejects.toBeInstanceOf(BadRequestException);
 
       // In the row, so the cap survives a restart and holds across replicas.
@@ -453,7 +588,7 @@ describe('email verification and password reset', () => {
 
       for (let i = 0; i < 5; i++) {
         await expect(
-          service.verifyEmailCode('dara@itc.edu.kh', bad),
+          service.verifyEmailCode('dara@gmail.com', bad),
         ).rejects.toBeInstanceOf(BadRequestException);
       }
 
@@ -461,21 +596,21 @@ describe('email verification and password reset', () => {
       // cap by eventually landing on it, and the honest user asks for a new
       // one — which is cheap for them and rationed for an attacker.
       await expect(
-        service.verifyEmailCode('dara@itc.edu.kh', right),
+        service.verifyEmailCode('dara@gmail.com', right),
       ).rejects.toThrow(/too many/i);
       expect(emailTokens.live).toHaveLength(0);
       expect(users.rows[0].email_verified_at).toBeFalsy();
     });
 
     it('does not let a code verify a different account', async () => {
-      await register('dara@itc.edu.kh');
-      await register('nita@itc.edu.kh');
+      await register('dara@gmail.com');
+      await register('nita@gmail.com');
       const daraCode = codeFrom(sent[0]);
 
       // bcrypt salts per row, so the code is compared only against the row the
       // email names — there is no global code space to fish in.
       await expect(
-        service.verifyEmailCode('nita@itc.edu.kh', daraCode),
+        service.verifyEmailCode('nita@gmail.com', daraCode),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(users.rows[1].email_verified_at).toBeFalsy();
     });
@@ -485,10 +620,10 @@ describe('email verification and password reset', () => {
       const bad = wrong(codeFrom(sent[0]));
 
       const wrongCode = await service
-        .verifyEmailCode('dara@itc.edu.kh', bad)
+        .verifyEmailCode('dara@gmail.com', bad)
         .catch((e: BadRequestException) => e.message);
       const noAccount = await service
-        .verifyEmailCode('nobody@itc.edu.kh', '123456')
+        .verifyEmailCode('nobody@gmail.com', '123456')
         .catch((e: BadRequestException) => e.message);
 
       // Otherwise this endpoint answers "is this address registered?" for
@@ -498,13 +633,13 @@ describe('email verification and password reset', () => {
 
     it('says the same thing for an address that is already verified', async () => {
       await register();
-      await service.verifyEmailCode('dara@itc.edu.kh', codeFrom(sent[0]));
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
 
       const after = await service
-        .verifyEmailCode('dara@itc.edu.kh', '123456')
+        .verifyEmailCode('dara@gmail.com', '123456')
         .catch((e: BadRequestException) => e.message);
       const noAccount = await service
-        .verifyEmailCode('nobody@itc.edu.kh', '123456')
+        .verifyEmailCode('nobody@gmail.com', '123456')
         .catch((e: BadRequestException) => e.message);
 
       expect(after).toBe(noAccount);
@@ -517,7 +652,7 @@ describe('email verification and password reset', () => {
       'If that address has an account, a reset code is on its way to it.';
 
     it('says the same thing for an address with no account', async () => {
-      const result = await service.forgotPassword('nobody@itc.edu.kh');
+      const result = await service.forgotPassword('nobody@gmail.com');
       expect(result.message).toBe(SAME);
       expect(sent).toHaveLength(0);
     });
@@ -525,13 +660,14 @@ describe('email verification and password reset', () => {
     it('says the same thing for a Google account with no password of ours', async () => {
       await users.save(
         users.create({
-          email: 'google@itc.edu.kh',
+          email: 'google@gmail.com',
+          google_id: 'google-sub-1',
           password_hash: null,
           email_verified_at: new Date(),
         }),
       );
 
-      const result = await service.forgotPassword('google@itc.edu.kh');
+      const result = await service.forgotPassword('google@gmail.com');
       expect(result.message).toBe(SAME);
       // Nothing to reset, so nothing sent — and the caller cannot tell.
       expect(sent).toHaveLength(0);
@@ -539,9 +675,9 @@ describe('email verification and password reset', () => {
 
     it('says the same thing for a real account, and sends', async () => {
       await register();
-      await service.verifyEmailCode('dara@itc.edu.kh', codeFrom(sent[0]));
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
 
-      const result = await service.forgotPassword('DARA@itc.edu.kh');
+      const result = await service.forgotPassword('DARA@gmail.com');
       expect(result.message).toBe(SAME);
       expect(sent[1]).toMatchObject({ kind: 'reset' });
     });
@@ -550,16 +686,16 @@ describe('email verification and password reset', () => {
   describe('reset password', () => {
     async function readyToReset() {
       await register();
-      await service.verifyEmailCode('dara@itc.edu.kh', codeFrom(sent[0]));
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
       refreshTokens.rows.push({ user_id: users.rows[0].id });
       refreshTokens.rows.push({ user_id: users.rows[0].id });
-      await service.forgotPassword('dara@itc.edu.kh');
+      await service.forgotPassword('dara@gmail.com');
       return codeFrom(sent[1]);
     }
 
     it('changes the password', async () => {
       const token = await readyToReset();
-      await service.resetPassword('dara@itc.edu.kh', token, 'brand-new-pass');
+      await service.resetPassword('dara@gmail.com', token, 'brand-new-pass');
 
       const stored = users.rows[0].password_hash!;
       expect(await bcrypt.compare('brand-new-pass', stored)).toBe(true);
@@ -572,7 +708,7 @@ describe('email verification and password reset', () => {
       // stand-ins for other devices.
       expect(refreshTokens.rows).toHaveLength(3);
 
-      await service.resetPassword('dara@itc.edu.kh', token, 'brand-new-pass');
+      await service.resetPassword('dara@gmail.com', token, 'brand-new-pass');
 
       // Someone resetting may be locking an intruder out. Leaving the
       // intruder's refresh token alive would make the reset worse than
@@ -582,10 +718,10 @@ describe('email verification and password reset', () => {
 
     it('cannot be replayed', async () => {
       const token = await readyToReset();
-      await service.resetPassword('dara@itc.edu.kh', token, 'brand-new-pass');
+      await service.resetPassword('dara@gmail.com', token, 'brand-new-pass');
 
       await expect(
-        service.resetPassword('dara@itc.edu.kh', token, 'another-password'),
+        service.resetPassword('dara@gmail.com', token, 'another-password'),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
@@ -593,11 +729,11 @@ describe('email verification and password reset', () => {
       await register();
       // Never opened the verification link, but proved the inbox by resetting.
       users.rows[0].email_verified_at = new Date();
-      await service.forgotPassword('dara@itc.edu.kh');
+      await service.forgotPassword('dara@gmail.com');
       users.rows[0].email_verified_at = null;
 
       await service.resetPassword(
-        'dara@itc.edu.kh',
+        'dara@gmail.com',
         codeFrom(sent[1]),
         'brand-new-pass',
       );
@@ -614,8 +750,8 @@ describe('email verification and password reset', () => {
   describe('guessing the reset code', () => {
     async function readyToGuess() {
       await register();
-      await service.verifyEmailCode('dara@itc.edu.kh', codeFrom(sent[0]));
-      await service.forgotPassword('dara@itc.edu.kh');
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
+      await service.forgotPassword('dara@gmail.com');
       return codeFrom(sent[1]);
     }
 
@@ -625,14 +761,14 @@ describe('email verification and password reset', () => {
 
       for (let i = 0; i < 5; i++) {
         await expect(
-          service.resetPassword('dara@itc.edu.kh', bad, 'new-password-1'),
+          service.resetPassword('dara@gmail.com', bad, 'new-password-1'),
         ).rejects.toBeInstanceOf(BadRequestException);
       }
 
       // The right code no longer works either — an attacker cannot outlast
       // the cap by eventually landing on it.
       await expect(
-        service.resetPassword('dara@itc.edu.kh', right, 'new-password-1'),
+        service.resetPassword('dara@gmail.com', right, 'new-password-1'),
       ).rejects.toThrow(/too many/i);
 
       // And crucially, the password is untouched.
@@ -646,16 +782,16 @@ describe('email verification and password reset', () => {
       emailTokens.rows[1].expires_at = new Date(Date.now() - 1000);
 
       await expect(
-        service.resetPassword('dara@itc.edu.kh', code, 'new-password-1'),
+        service.resetPassword('dara@gmail.com', code, 'new-password-1'),
       ).rejects.toThrow(/expired/i);
     });
 
     it("will not let one account's code reset another", async () => {
       const daraCode = await readyToGuess();
-      await register('nita@itc.edu.kh');
+      await register('nita@gmail.com');
 
       await expect(
-        service.resetPassword('nita@itc.edu.kh', daraCode, 'new-password-1'),
+        service.resetPassword('nita@gmail.com', daraCode, 'new-password-1'),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
@@ -664,10 +800,10 @@ describe('email verification and password reset', () => {
       const bad = right === '000000' ? '111111' : '000000';
 
       const wrongCode = await service
-        .resetPassword('dara@itc.edu.kh', bad, 'new-password-1')
+        .resetPassword('dara@gmail.com', bad, 'new-password-1')
         .catch((e: BadRequestException) => e.message);
       const noAccount = await service
-        .resetPassword('nobody@itc.edu.kh', '123456', 'new-password-1')
+        .resetPassword('nobody@gmail.com', '123456', 'new-password-1')
         .catch((e: BadRequestException) => e.message);
 
       expect(wrongCode).toBe(noAccount);
@@ -682,11 +818,11 @@ describe('email verification and password reset', () => {
 
     it('says the same for a resend and for a reset, and for any address', async () => {
       await register();
-      const resend = await service.resendVerification('dara@itc.edu.kh');
-      const reset = await service.forgotPassword('dara@itc.edu.kh');
+      const resend = await service.resendVerification('dara@gmail.com');
+      const reset = await service.forgotPassword('dara@gmail.com');
       // Unconditional on purpose: a window that appeared only for real
       // accounts would answer the question the messages refuse to.
-      const unknown = await service.forgotPassword('nobody@itc.edu.kh');
+      const unknown = await service.forgotPassword('nobody@gmail.com');
 
       expect(resend.expires_in).toBe(180);
       expect(reset.expires_in).toBe(180);
@@ -713,22 +849,22 @@ describe('email verification and password reset', () => {
   describe('checking a reset code before spending it', () => {
     async function ready() {
       await register();
-      await service.verifyEmailCode('dara@itc.edu.kh', codeFrom(sent[0]));
-      await service.forgotPassword('dara@itc.edu.kh');
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
+      await service.forgotPassword('dara@gmail.com');
       return codeFrom(sent[1]);
     }
 
     it('accepts the right code without consuming it', async () => {
       const code = await ready();
 
-      const checked = await service.checkResetCode('dara@itc.edu.kh', code);
+      const checked = await service.checkResetCode('dara@gmail.com', code);
       expect(typeof checked.message).toBe('string');
 
       // Still live: the check is a look, not a claim, so the password step
       // that follows can still spend it.
       expect(emailTokens.live).toHaveLength(1);
       const reset = await service.resetPassword(
-        'dara@itc.edu.kh',
+        'dara@gmail.com',
         code,
         'brand-new-pass',
       );
@@ -737,10 +873,10 @@ describe('email verification and password reset', () => {
 
     it('can be checked repeatedly — knowing the code is the secret', async () => {
       const code = await ready();
-      await service.checkResetCode('dara@itc.edu.kh', code);
-      await service.checkResetCode('dara@itc.edu.kh', code);
+      await service.checkResetCode('dara@gmail.com', code);
+      await service.checkResetCode('dara@gmail.com', code);
       await expect(
-        service.checkResetCode('dara@itc.edu.kh', code),
+        service.checkResetCode('dara@gmail.com', code),
       ).resolves.toBeTruthy();
       expect(emailTokens.rows[1].attempts).toBe(0);
     });
@@ -750,7 +886,7 @@ describe('email verification and password reset', () => {
       const bad = right === '000000' ? '111111' : '000000';
 
       await expect(
-        service.checkResetCode('dara@itc.edu.kh', bad),
+        service.checkResetCode('dara@gmail.com', bad),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(emailTokens.rows[1].attempts).toBe(1);
     });
@@ -761,14 +897,14 @@ describe('email verification and password reset', () => {
 
       for (let i = 0; i < 5; i++) {
         await expect(
-          service.checkResetCode('dara@itc.edu.kh', bad),
+          service.checkResetCode('dara@gmail.com', bad),
         ).rejects.toBeInstanceOf(BadRequestException);
       }
 
       // Burned by checking alone — the cap cannot be sidestepped by guessing
       // at the cheaper endpoint.
       await expect(
-        service.checkResetCode('dara@itc.edu.kh', right),
+        service.checkResetCode('dara@gmail.com', right),
       ).rejects.toThrow(/too many/i);
       expect(emailTokens.live).toHaveLength(0);
     });
@@ -777,15 +913,15 @@ describe('email verification and password reset', () => {
   describe('resend', () => {
     it('sends nothing for an address that is already confirmed', async () => {
       await register();
-      await service.verifyEmailCode('dara@itc.edu.kh', codeFrom(sent[0]));
+      await service.verifyEmailCode('dara@gmail.com', codeFrom(sent[0]));
 
-      const result = await service.resendVerification('dara@itc.edu.kh');
+      const result = await service.resendVerification('dara@gmail.com');
       expect(result.message).toMatch(/if that address needs confirming/i);
       expect(sent.filter((s) => s.kind === 'verify')).toHaveLength(1);
     });
 
     it('sends nothing for an address with no account, and says the same thing', async () => {
-      const result = await service.resendVerification('nobody@itc.edu.kh');
+      const result = await service.resendVerification('nobody@gmail.com');
       expect(result.message).toMatch(/if that address needs confirming/i);
       expect(sent).toHaveLength(0);
     });

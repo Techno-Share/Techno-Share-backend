@@ -58,7 +58,7 @@ export class UsersController {
   @ApiOperation({
     summary: 'Get the signed-in profile',
     description:
-      "Returns the caller's own profile. Also applies a scheduled promotion if one is owed: the year advances here rather than by a batch job, so promoted_to_year is non-null on exactly the one response that moved them and null on every call after. needs_department_choice is true for a Foundation year 2 student who must pick a department before advancing.",
+      "Returns the caller's own profile. needs_department_choice is true once a scheduled promotion has passed and the student (below year 5) has not yet given their department and year again through PATCH /users/me. Nobody is advanced automatically.",
   })
   @ApiOkResponse({
     description: 'The profile, with moderation and promotion flags.',
@@ -78,11 +78,10 @@ export class UsersController {
           description:
             'Moderates at least one department. A capability, not a role.',
         },
-        needs_department_choice: { type: 'boolean' },
-        promoted_to_year: {
-          type: 'number',
-          nullable: true,
-          description: 'Non-null on the single response that advanced them.',
+        needs_department_choice: {
+          type: 'boolean',
+          description:
+            'A promotion has passed: ask for department and year again.',
         },
       },
     }),
@@ -100,7 +99,7 @@ export class UsersController {
   @ApiOperation({
     summary: 'Update the signed-in profile',
     description:
-      'Partial update - only the fields sent are written. Department and year are what document visibility is matched against, so changing them changes which documents the account can see.',
+      'Partial update - only the fields sent are written. Department and year are what document visibility is matched against, so they can be set only while the profile is incomplete or after a scheduled promotion (needs_department_choice), always both together, and the year must exist in that department.',
   })
   @ApiOkResponse({
     description: 'The updated profile.',

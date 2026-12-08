@@ -79,14 +79,14 @@ export class AdminController {
   ) {}
 
   // ── Promotion schedule ────────────────────────────────────────────────
-  // When the whole institute moves up a year. Admin-only: it changes every
-  // student's year level, which decides what they can see.
+  // When the whole institute is asked for department and year again.
+  // Admin-only: the answers decide what every student can see.
 
   /** GET /admin/promotion — the scheduled rollover, if any. */
   @ApiOperation({
     summary: 'Get the promotion schedule',
     description:
-      'The instant every student next moves up a year, or null when none is set. `has_passed` says whether it is already in effect.',
+      'The instant after which every student below year 5 is asked for department and year again, or null when none is set. `has_passed` says whether it is already in effect.',
   })
   @ApiOkResponse({
     description: 'The schedule.',
@@ -106,14 +106,15 @@ export class AdminController {
   /**
    * PUT /admin/promotion — body: { rollover_at: string | null }
    *
-   * An ISO instant schedules one rollover; null clears it. Students advance
-   * lazily, on their next visit after the moment passes, so nothing happens on
-   * the stroke of the clock and nobody is missed for being away.
+   * An ISO instant schedules one rollover; null clears it. Nobody is moved
+   * automatically: after the moment passes, each student below year 5 is asked
+   * for department and year again on their next visit, so nobody is missed for
+   * being away.
    */
   @ApiOperation({
     summary: 'Schedule or cancel the promotion',
     description:
-      'Sets the instant every student advances a year; null cancels it. Students are NOT advanced at that instant - each one moves on their next authenticated request, so the rollout trails the date. Setting a new instant after one has passed advances the whole institute again rather than amending the old one.',
+      'Sets the instant after which every student below year 5 must give department and year again; null cancels it. Nothing changes at that instant - each student is asked on their next visit, so the rollout trails the date. Setting a new instant after one has passed asks the whole institute again rather than amending the old one.',
   })
   @ApiOkResponse({
     description: 'Schedule saved.',
@@ -417,7 +418,7 @@ export class AdminController {
   @ApiOperation({
     summary: 'List promotions',
     description:
-      'One row per scheduled rollover, newest first - not per student. `promoted_users` counts distinct students who have collected it; `eligible_users` counts accounts that already existed when it fired, since a rollover cannot advance an account registered after it. The gap between the two is the rollout still in progress.',
+      'One row per scheduled rollover, newest first - not per student. `promoted_users` counts distinct students whose answer moved them up a year; `eligible_users` counts accounts that already existed when it fired, since a rollover does not ask an account registered after it. The gap between the two is the rollout still in progress.',
   })
   @ApiOkResponse({
     description: 'A page of rollovers.',

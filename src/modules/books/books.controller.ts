@@ -12,6 +12,7 @@ import {
   UploadedFile,
   UseInterceptors,
   BadRequestException,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
@@ -269,7 +270,7 @@ export class BooksController {
   @UseGuards(JwtAuthGuard)
   @Get('request/:requestId')
   getRequestDetail(
-    @Param('requestId') requestId: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
     @Request() req: AuthReq,
   ) {
     return this.booksService.getRequestDetail(requestId, req.user.sub);
@@ -293,7 +294,7 @@ export class BooksController {
   @ApiNotFound('No such book.')
   @UseGuards(JwtAuthGuard)
   @Get(':id')
-  findOne(@Param('id') id: string, @Request() req: AuthReq) {
+  findOne(@Param('id', ParseUUIDPipe) id: string, @Request() req: AuthReq) {
     return this.booksService.findOne(id, req.user.sub);
   }
 
@@ -317,7 +318,7 @@ export class BooksController {
   @UseGuards(JwtAuthGuard)
   @Patch(':id')
   update(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Request() req: AuthReq,
     @Body() dto: UpdateBookDto,
   ) {
@@ -343,7 +344,7 @@ export class BooksController {
   })
   @UseGuards(JwtAuthGuard)
   @Delete(':id')
-  remove(@Param('id') id: string, @Request() req: AuthReq) {
+  remove(@Param('id', ParseUUIDPipe) id: string, @Request() req: AuthReq) {
     return this.booksService.remove(id, req.user.sub);
   }
 
@@ -368,7 +369,7 @@ export class BooksController {
   @RateLimitTier('book-request')
   @Post(':id/request')
   request(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Request() req: AuthReq,
     @Body() dto: CreateRequestDto,
   ) {
@@ -400,8 +401,8 @@ export class BooksController {
   @UseGuards(JwtAuthGuard)
   @Patch(':id/request/:requestId/accept')
   accept(
-    @Param('id') id: string,
-    @Param('requestId') requestId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
     @Request() req: AuthReq,
   ) {
     return this.booksService.accept(id, requestId, req.user.sub);
@@ -432,8 +433,8 @@ export class BooksController {
   @UseGuards(JwtAuthGuard)
   @Patch(':id/request/:requestId/cancel')
   cancelRequest(
-    @Param('id') id: string,
-    @Param('requestId') requestId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
     @Request() req: AuthReq,
   ) {
     return this.booksService.cancel(id, requestId, req.user.sub);
@@ -464,8 +465,8 @@ export class BooksController {
   @UseGuards(JwtAuthGuard)
   @Patch(':id/request/:requestId/complete')
   complete(
-    @Param('id') id: string,
-    @Param('requestId') requestId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
     @Request() req: AuthReq,
   ) {
     return this.booksService.complete(id, requestId, req.user.sub);
@@ -492,8 +493,8 @@ export class BooksController {
   @UseGuards(JwtAuthGuard)
   @Patch(':id/request/:requestId/decline')
   decline(
-    @Param('id') id: string,
-    @Param('requestId') requestId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
     @Request() req: AuthReq,
     @Body() dto: DeclineRequestDto,
   ) {

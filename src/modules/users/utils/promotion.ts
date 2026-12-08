@@ -1,34 +1,24 @@
-import {
-  isFoundationMajor,
-  yearLevelsForMajor,
-} from '../../documents/utils/year-levels';
-
 /**
  * Students move up a year when an admin schedules a promotion. This module owns
  * that rule; nothing else should reason about the date.
  *
- * There was an automatic 1 July rollover here too. It was removed: the
- * institute's year does not always turn on the same date, and a rule that fires
- * by itself cannot be held back when it should not. Scheduling is now the only
- * way anybody advances — which also means nobody advances until an admin says
- * so.
+ * Once the scheduled moment passes, every student is asked for their
+ * department and year again, on their next visit, through the welcome page —
+ * nobody is advanced automatically. The institute's year does not move every
+ * student the same way (some repeat a year, some change department, Foundation
+ * students join one), so the student says where they are now rather than the
+ * server guessing.
  *
- * The advance is applied lazily, on the student's next visit after the moment
- * passes, rather than by a batch job at the moment itself. A cron was available
- * — AdminScheduler already runs one hourly — and was still the wrong tool here:
+ * Final-year students are not asked: there is no year after 5.
  *
- *  - Foundation year 2 cannot be advanced without asking which department the
- *    student joined, so an interactive path has to exist regardless. A batch
- *    job would be a second mechanism doing the same work, and the two could
- *    disagree.
- *  - `promoted_to_year` is set by the same write that advances the year, so
- *    "congratulate them once" needs no extra flag.
- *  - isRolloverDue is a comparison over stored state, so it can be asked any
- *    number of times and corrects itself. A batch UPDATE happens once.
- *
- * The cost is that `users.year_level` trails reality until each student
- * returns, so counts grouped by year under-report straight after a rollover.
+ * The question is lazy, asked on the student's next visit rather than by a
+ * batch job at the moment itself, because it needs an answer only they can
+ * give. isRolloverDue compares stored state, so it can be asked any number of
+ * times and corrects itself.
  */
+
+/** The last year of any department. Students in it are not asked again. */
+export const FINAL_YEAR = 5;
 
 /**
  * Whether a student is owed the manually scheduled rollover.
@@ -67,34 +57,20 @@ export function isRolloverDue(
 }
 
 /**
- * The foundation programme's final year is the one that ends in a department,
- * so it cannot be advanced automatically — which department comes next is the
- * student's to say.
+ * Whether a student must give their department and year again: a scheduled
+ * rollover is due for them and they are not in their final year.
  *
- * isFoundationMajor rather than an acronym comparison here: this and the year
- * range have to agree on what counts as foundation, and when they were separate
- * literals a TC student got years 3–5 *and* no prompt.
+ * Takes the same arguments as isRolloverDue, plus the current year. A student
+ * with no year yet is already sent to the welcome page as incomplete, so this
+ * stays false for them rather than describing the same prompt twice.
  */
-export function needsDepartmentChoice(
-  acronym: string | null | undefined,
+export function needsProfileConfirmation(
+  rolloverAt: Date | null,
+  appliedAt: Date | null,
   yearLevel: number | null,
+  createdAt: Date | null = null,
+  now = new Date(),
 ): boolean {
-  return isFoundationMajor(acronym) && yearLevel === 2;
-}
-
-/**
- * The year level a student should be on after `rollovers` promotions.
- *
- * Capped at the major's final year: departments stop at 5, and advancing past
- * it would leave an audience pair no upload can ever target, silently emptying
- * the student's feed. Final-year students simply stay put.
- */
-export function advanceYearLevel(
-  acronym: string | null | undefined,
-  yearLevel: number,
-  rollovers: number,
-): number {
-  const years = yearLevelsForMajor(acronym ?? '');
-  const highest = years[years.length - 1];
-  return Math.min(yearLevel + rollovers, highest);
+  if (yearLevel === null || yearLevel >= FINAL_YEAR) return false;
+  return isRolloverDue(rolloverAt, appliedAt, now, createdAt);
 }
