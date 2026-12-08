@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { CORS_ORIGIN, frontendOrigin } from '../../config/cors-origins';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
@@ -86,8 +87,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
      */
     this.appUrl = (
       this.config.get<string>('APP_URL') ??
-      this.config.get<string>('CORS_ORIGIN')?.split(',')[0] ??
-      'http://localhost:5173'
+      frontendOrigin(this.config.get<string>(CORS_ORIGIN))
     ).replace(/\/+$/, '');
 
     if (!this.botToken || !this.botUsername) {

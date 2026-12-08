@@ -53,9 +53,6 @@ export const NO_TEMPLATE_CHARS_MESSAGE = 'Must not contain $, { or }';
 export const ACADEMIC_NAME_PATTERN =
   /^(?=.*[\p{L}\p{N}])[\p{L}\p{M}\p{N}\s-]+$/u;
 
-/** Message for `ACADEMIC_NAME_PATTERN`. */
-export const ACADEMIC_NAME_MESSAGE = 'Name must not contain special characters';
-
 /**
  * A person's given or family name.
  *

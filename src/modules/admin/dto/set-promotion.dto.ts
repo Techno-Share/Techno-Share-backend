@@ -11,7 +11,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 export class SetPromotionDto {
   @ApiPropertyOptional({
     description:
-      'When every student moves up a year, ISO 8601. Send null to cancel. A date in the past takes effect immediately; students collect it on their next request, not at the instant itself.',
+      'After this instant (ISO 8601) every student below year 5 is asked for department and year again. Send null to cancel. A date in the past takes effect immediately; each student is asked on their next visit.',
     nullable: true,
     example: '2027-07-01T00:00:00.000Z',
   })

@@ -42,9 +42,10 @@ sent to, or reachable from the Vue app.
 ## Forum topics
 
 If the chat is a **supergroup with topics turned on**, each kind of alert can go
-to its own thread instead of one flat stream. Four groups, because these are the
-questions asked separately — who got in, who signed up, what the auth system is
-worried about, and what broke:
+to its own thread instead of one flat stream. Four system groups, because these
+are the questions asked separately — who got in, who signed up, what the auth
+system is worried about, and what broke — plus one topic per kind of feedback
+students send:
 
 | Variable | Receives |
 |---|---|
@@ -52,9 +53,15 @@ worried about, and what broke:
 | `TELEGRAM_TOPIC_REGISTRATION` | New Registration |
 | `TELEGRAM_TOPIC_OTP` | Code Sent, Code Burned, Password Reset — the whole emailed-code flow, since a reset is completed with a code in this system |
 | `TELEGRAM_TOPIC_SERVER_ERRORS` | Server errors, the throttle notice, and Refresh Token Reuse |
+| `TELEGRAM_TOPIC_FEEDBACK_BUG` | Bug Report, from the feedback page (`POST /feedback`) |
+| `TELEGRAM_TOPIC_FEEDBACK_FEATURE` | Feature Idea, from the feedback page |
+| `TELEGRAM_TOPIC_FEEDBACK_OTHER` | Feedback (type "other"), from the feedback page |
+
+Every feedback report is also saved in the `feedback` table, so a throttled or
+failed Telegram message loses nothing.
 
 Leave one empty and that group posts to the group's **General** topic. Leave all
-four empty and nothing changes — `message_thread_id` is omitted entirely, which
+of them empty and nothing changes — `message_thread_id` is omitted entirely, which
 matters because sending it to a chat that is not a forum is an error rather than
 something Telegram ignores.
 
@@ -158,7 +165,7 @@ To try it by hand, set the three variables, start the API, and:
 ```sh
 # login failed
 curl -X POST localhost:3000/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"nobody@itc.edu.kh","password":"wrong-password"}'
+  -d '{"email":"nobody@gmail.com","password":"wrong-password"}'
 
 # server error — any 5xx path
 ```

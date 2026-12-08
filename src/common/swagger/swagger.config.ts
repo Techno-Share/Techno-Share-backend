@@ -25,6 +25,7 @@ export const API_TAGS = {
   majors: 'Majors',
   notifications: 'Notifications',
   telegram: 'Telegram',
+  feedback: 'Feedback',
   moderation: 'Moderation',
   admin: 'Admin',
   health: 'Health',

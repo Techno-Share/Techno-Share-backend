@@ -98,7 +98,8 @@ export class User {
   telegram_linked_at: Date | null;
 
   /**
-   * The manual rollover instant this student has already been advanced for.
+   * The scheduled rollover instant this student has already answered (or an
+   * admin placed them after).
    *
    * An instant, not a year number: two rollovers can be scheduled inside one
    * academic year, and a year makes the second look like the first — so nobody

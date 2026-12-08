@@ -4,7 +4,7 @@ import { ApiProperty } from '@nestjs/swagger';
 export class LoginDto {
   @ApiProperty({
     description: 'The address the account was registered with.',
-    example: 'sophea.chan@itc.edu.kh',
+    example: 'sophea.chan@gmail.com',
     format: 'email',
   })
   @IsEmail({}, { message: 'Must be a valid email address' })
@@ -12,7 +12,7 @@ export class LoginDto {
 
   @ApiProperty({
     description: 'The account password.',
-    example: 'correct-horse-battery',
+    example: 'Correct-Horse-9',
     minLength: 8,
     format: 'password',
   })

@@ -108,12 +108,12 @@ produce its first admin through the app. Register an account normally, then
 promote it directly:
 
 ```sql
-update users set role = 'admin' where email = 'you@itc.edu.kh';
+update users set role = 'admin' where email = 'you@gmail.com';
 ```
 
 ```bash
 docker exec techno-share-db psql -U itc -d techno_share \
-  -c "update users set role = 'admin' where email = 'you@itc.edu.kh';"
+  -c "update users set role = 'admin' where email = 'you@gmail.com';"
 ```
 Every seeder is idempotent, so re-running is safe: existing departments are
 skipped, and an existing account is left alone (or promoted to admin if it was

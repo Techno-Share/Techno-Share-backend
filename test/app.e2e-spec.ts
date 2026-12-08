@@ -16,11 +16,15 @@ describe('AppController (e2e)', () => {
     await app.init();
   });
 
+  // The global TransformInterceptor wraps every success as { success, data },
+  // so the body is never the bare string the Nest starter test expected.
   it('/ (GET)', () => {
     return request(app.getHttpServer())
       .get('/')
       .expect(200)
-      .expect('Hello World!');
+      .expect((res) => {
+        expect(res.body).toMatchObject({ success: true, data: 'Hello World!' });
+      });
   });
 
   afterEach(async () => {

@@ -9,6 +9,9 @@ upload is **not visible until a moderator approves it**, so "uploaded" and
 
 ---
 
+A sequence diagram of both phases lives at
+`slides/upload-sequence.svg` (and `@2x.png`).
+
 ## The short version
 
 ```
@@ -224,14 +227,19 @@ waiting for review"_ rather than implying it is live.
 
 | Limit                  | Value                        | Enforced at                                    |
 | ---------------------- | ---------------------------- | ---------------------------------------------- |
-| File size              | 20 MB                        | Multer, per file                               |
+| File size              | 50 MB                        | Multer, per file (`UPLOAD_LIMITS.maxFileMb`)   |
 | Files per request      | 10                           | `FilesInterceptor`                             |
 | Upload requests        | 60 per 10 min, per user      | rate tier `upload`                             |
 | Staged file lifetime   | 24 h                         | `purgeStaleStaged`, on next stage              |
-| Total bytes per user   | 200 MB / hour (configurable) | `UploadQuotaService` → 429 + `Retry-After`     |
+| Total bytes per user   | 500 MB / hour (configurable) | `UploadQuotaService` → 429 + `Retry-After`     |
 | Image dimensions       | 1920 px longest edge         | Sharp, re-encoded                              |
 | Image decode ceiling   | 50 MP                        | Sharp `limitInputPixels` — decompression bombs |
-| Presigned URL lifetime | 300 s (clamped 30–600)       | `S3_SIGNED_URL_TTL_SECONDS`                    |
+| Presigned URL lifetime | 300 s here; 120 s by default | `S3_SIGNED_URL_TTL_SECONDS`, clamped 30–600 s  |
+
+> The byte quota is **derived**, not written out: `MAX_BATCH_BYTES` is the file
+> cap times the per-request cap, so one full batch fits in an hour. Raising
+> `maxFileMb` raises the quota with it — otherwise the quota, not the cap,
+> would be what refuses an ordinary upload, with a far less obvious message.
 
 ---
 
@@ -241,9 +249,8 @@ waiting for review"_ rather than implying it is live.
 | ------------------------------- | ----------------------------------------------------------------------- |
 | Storage put fails               | `500`, nothing recorded                                                 |
 | Staged row fails to save        | objects removed, `500` — no orphan in storage                           |
-| Office conversion fails         | upload succeeds, `preview_url` null                                     |
 | Unknown / foreign staged id     | `400`, no upload created                                                |
-| Bytes fail signature validation | `400` generic message; detail to the log only                           |
+| Bytes fail signature validation | `400` generic message; detail to the log only. **Quota stays charged** — invalid bytes must not be free to send |
 | Archive has no central directory | `400` generic message; `malformed-archive` to the log only             |
 | `.docx`/`.pptx` is not an OOXML package | `400`; `not-an-office-document` to the log only                 |
 | Byte quota exhausted            | `429` with `Retry-After`; nothing written                               |

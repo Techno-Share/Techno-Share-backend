@@ -19,7 +19,7 @@ import { seedMajorLogos } from './logos.seeder';
  * and no way to make one through the API — every route that grants the role is
  * itself behind AdminGuard. Promote a registered account directly:
  *
- *   update users set role = 'admin' where email = 'you@itc.edu.kh';
+ *   update users set role = 'admin' where email = 'you@gmail.com';
  */
 async function run(): Promise<void> {
   await dataSource.initialize();
